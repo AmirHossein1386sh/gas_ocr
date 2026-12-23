@@ -1,0 +1,27 @@
+name: gas_meter_ocr_e2e
+description: "Isolated Flutter E2E test app for on-device gas-meter OCR (PP-OCRv6_small ONNX)."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  flutter_onnxruntime: ^1.10.0
+  image: ^4.3.0
+  image_picker: ^1.2.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/models/

@@ -1,0 +1,162 @@
+name: Android Release
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, e.g. v0.1.0 (leave empty for an automatic pre-release build tag)'
+        required: false
+        default: ''
+      prerelease:
+        description: 'Mark the GitHub Release as a pre-release'
+        required: false
+        type: boolean
+        default: false
+
+# Needed by softprops/action-gh-release to create releases and tags.
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build Android APK and publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: 'stable'
+          cache: true
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          INPUT_PRERELEASE: ${{ github.event.inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          BASE_VERSION="$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/p' pubspec.yaml | head -n1)"
+          BASE_VERSION="${BASE_VERSION:-0.1.0}"
+          TAG=""
+          PRE=""
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+            if [ "$INPUT_PRERELEASE" = "true" ]; then PRE="true"; else PRE="false"; fi
+            if [ -z "$TAG" ]; then
+              TAG="v${BASE_VERSION}-build.${GITHUB_RUN_NUMBER}"
+              PRE="true"
+            fi
+          elif [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+            # Tags like v1.2.3-rc.1 are published as pre-releases automatically.
+            case "$TAG" in
+              *-*) PRE="true" ;;
+              *) PRE="false" ;;
+            esac
+          else
+            # Every push to main/master builds and publishes a pre-release build.
+            TAG="v${BASE_VERSION}-build.${GITHUB_RUN_NUMBER}"
+            PRE="true"
+          fi
+
+          if ! [[ "$TAG" =~ ^v[0-9] ]]; then
+            echo "::error::Release tag must start with 'v' followed by a version number (got: '$TAG')"
+            exit 1
+          fi
+
+          VERSION="${TAG#v}"
+          VERSION="${VERSION%%-*}"
+          VERSION="${VERSION%%+*}"
+          if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+            echo "::error::Could not derive Android versionName from tag '$TAG'"
+            exit 1
+          fi
+
+          APK_NAME="gas-meter-ocr-e2e-${TAG}-android.apk"
+          {
+            echo "tag=${TAG}"
+            echo "version=${VERSION}"
+            echo "prerelease=${PRE}"
+            echo "apk_name=${APK_NAME}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Release tag: ${TAG} | versionName: ${VERSION} | pre-release: ${PRE} | APK: ${APK_NAME}"
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Analyze and run tests
+        run: |
+          flutter analyze
+          flutter test --reporter compact
+
+      - name: Build release APK
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          flutter build apk --release \
+            --build-name="$VERSION" \
+            --build-number="$BUILD_NUMBER"
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/${APK_NAME}"
+          (cd dist && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
+          ls -lh dist
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gas-meter-ocr-e2e-${{ steps.meta.outputs.tag }}-apk
+          path: dist/*
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Gas Meter OCR E2E ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          fail_on_unmatched_files: true
+          body: |
+            ## Android test APK — on-device gas-meter OCR
+
+            - **APK**: `${{ steps.meta.outputs.apk_name }}` (universal release build, `${{ steps.meta.outputs.tag }}`)
+            - **Checksum**: matching `.sha256` file attached to this release
+            - **OCR**: PP-OCRv6_small models bundled in the APK, runs fully offline on the device (no backend, no ground-truth data)
+            - **Signing**: signed with the Flutter debug keystore so it can be sideloaded directly; this is a test build, not a Play Store upload.
+
+            Install with: `adb install -r ${{ steps.meta.outputs.apk_name }}` (or copy the APK to the phone and open it).
+          files: |
+            dist/${{ steps.meta.outputs.apk_name }}
+            dist/${{ steps.meta.outputs.apk_name }}.sha256
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
