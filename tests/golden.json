@@ -1,0 +1,507 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-25T19:54:47+00:00",
+  "engine_version": {
+    "engine": "1.0.0",
+    "schema": "1.0",
+    "detector": "v3_960_one2many_onnx",
+    "ocr": "PP-OCRv5_mobile_det+en_rec_onnx",
+    "ocr_rec_only": "PP-OCRv5_en_rec_mobile_onnx",
+    "orientation": "orientation_4class_onnx",
+    "slot_cnn": "slot_digit_cnn_onnx",
+    "config_sha256_12": "4b4b8004bc2b"
+  },
+  "postprocess": {
+    "serial_cases": [
+      {
+        "raw": "No20240404195529",
+        "text": "20240404195529",
+        "valid": true,
+        "penalty": 1.0
+      },
+      {
+        "raw": "Serial No. 003604338425483",
+        "text": "003604338425483",
+        "valid": true,
+        "penalty": 1.0
+      },
+      {
+        "raw": "S/N: 0815 1111",
+        "text": "08151111",
+        "valid": true,
+        "penalty": 1.0
+      },
+      {
+        "raw": "ABC",
+        "text": "480",
+        "valid": false,
+        "penalty": 0.7
+      },
+      {
+        "raw": "12345678",
+        "text": "12345678",
+        "valid": true,
+        "penalty": 1.0
+      },
+      {
+        "raw": "No.",
+        "text": "",
+        "valid": false,
+        "penalty": 1.0
+      },
+      {
+        "raw": "20261125613500",
+        "text": "20261125613500",
+        "valid": true,
+        "penalty": 1.0
+      }
+    ],
+    "display_cases": [
+      {
+        "raw": "00041838",
+        "digits": "00041838",
+        "value_str": "00041.838",
+        "valid": true,
+        "penalty": 1.0
+      },
+      {
+        "raw": "08151111",
+        "digits": "08151111",
+        "value_str": "08151.111",
+        "valid": true,
+        "penalty": 1.0
+      },
+      {
+        "raw": "00909065",
+        "digits": "00909065",
+        "value_str": "00909.065",
+        "valid": true,
+        "penalty": 1.0
+      },
+      {
+        "raw": "08151.111",
+        "digits": "08151111",
+        "value_str": "08151.111",
+        "valid": true,
+        "penalty": 1.0
+      },
+      {
+        "raw": "G4Slt83=1403",
+        "digits": "6451831403",
+        "value_str": "6451831.403",
+        "valid": false,
+        "penalty": 0.43
+      },
+      {
+        "raw": "0041838",
+        "digits": "0041838",
+        "value_str": "0041.838",
+        "valid": true,
+        "penalty": 1.0
+      },
+      {
+        "raw": "1234",
+        "digits": "1234",
+        "value_str": "1.234",
+        "valid": false,
+        "penalty": 1.0
+      }
+    ]
+  },
+  "detector": [
+    {
+      "image": "data/processed/gas_meter_det_v3/images/test/20261208_152403.jpg",
+      "orientation_k": 2,
+      "detections": {
+        "display": {
+          "conf": 0.86304,
+          "xyxy": [
+            341.703,
+            379.257,
+            1129.246,
+            586.379
+          ]
+        },
+        "serial": {
+          "conf": 0.8317,
+          "xyxy": [
+            480.321,
+            573.331,
+            992.835,
+            679.042
+          ]
+        }
+      }
+    },
+    {
+      "image": "data/processed/gas_meter_det_v3/images/test/20261208_152500.jpg",
+      "orientation_k": 0,
+      "detections": {
+        "display": {
+          "conf": 0.89029,
+          "xyxy": [
+            268.87,
+            510.248,
+            1174.16,
+            718.827
+          ]
+        },
+        "serial": {
+          "conf": 0.85349,
+          "xyxy": [
+            453.224,
+            699.057,
+            966.554,
+            782.375
+          ]
+        }
+      }
+    }
+  ],
+  "orientation": [
+    {
+      "image": "data/processed/gas_meter_det_v3/images/test/20261208_152403.jpg",
+      "k": 2,
+      "confidence": 0.999999,
+      "margin": 0.999998,
+      "probs": [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ]
+    },
+    {
+      "image": "data/processed/gas_meter_det_v3/images/test/20261208_152500.jpg",
+      "k": 0,
+      "confidence": 1.0,
+      "margin": 1.0,
+      "probs": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "image": "data/processed/gas_meter_det_v3/images/test/20261208_152512.jpg",
+      "k": 0,
+      "confidence": 0.999973,
+      "margin": 0.99995,
+      "probs": [
+        0.99997,
+        0.0,
+        0.0,
+        2e-05
+      ]
+    },
+    {
+      "image": "data/processed/gas_meter_det_v3/images/test/20261208_152516.jpg",
+      "k": 0,
+      "confidence": 0.999999,
+      "margin": 0.999999,
+      "probs": [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "ocr_serial": {
+    "file": "tests/fixtures/serial_crop.jpg",
+    "raw_text": "20240404195529",
+    "conf": 0.88573
+  },
+  "slot_cnn": {
+    "input": "1x1x48x40 zeros with [8:40,17:23]=1.5",
+    "outputs": [
+      "state",
+      "digit",
+      "pair"
+    ],
+    "logits": {
+      "state": [
+        0.402873,
+        -1.036506,
+        -0.849218
+      ],
+      "digit": [
+        1.489053,
+        1.602399,
+        -0.672711,
+        -3.899502,
+        0.150217,
+        -2.140892,
+        -1.05388,
+        -0.119521,
+        -2.821159,
+        -1.552864
+      ],
+      "pair": [
+        3.056608,
+        1.855991,
+        -4.15782,
+        -1.598738,
+        -0.273602,
+        -2.661465,
+        -1.284951,
+        -1.848463,
+        -3.348866,
+        -1.179887
+      ]
+    },
+    "argmax": {
+      "state": 0,
+      "digit": 1,
+      "pair": 0
+    }
+  },
+  "pipeline": [
+    {
+      "image": "example/20261208_151536.jpg",
+      "status": "ok",
+      "action": "accept",
+      "message_code": "accept",
+      "confidence": {
+        "inference": 0.9511,
+        "orientation": 1.0,
+        "display": 0.9511,
+        "retry_below": 0.4
+      },
+      "warnings": [],
+      "orientation_applied": 0,
+      "orientation": {
+        "k": 0,
+        "method": "classifier_fast",
+        "confidence": 1.0,
+        "margin": 1.0,
+        "ambiguous": false
+      },
+      "display": {
+        "status": "ok",
+        "accepted": true,
+        "digits": "00041838",
+        "value_str": "00041.838",
+        "ocr_conf": 0.9511,
+        "effective_conf": 0.9511,
+        "method": "mechanical_slots",
+        "grid": [
+          0.065,
+          0.84
+        ],
+        "last_wheel_estimated": false,
+        "transition_slots": 0
+      },
+      "serial": {
+        "status": "ok",
+        "accepted": true,
+        "text": "20240404195529",
+        "ocr_conf": 0.8542,
+        "effective_conf": 0.8542,
+        "method": "rec_only",
+        "filters": [
+          "clahe:2.2"
+        ]
+      },
+      "boxes": {
+        "display": [
+          287.62,
+          439.28,
+          1002.18,
+          599.14
+        ],
+        "serial": [
+          419.11,
+          609.55,
+          854.48,
+          676.16
+        ]
+      }
+    },
+    {
+      "image": "example/20261208_151930.jpg",
+      "status": "ok",
+      "action": "accept",
+      "message_code": "accept",
+      "confidence": {
+        "inference": 0.9349,
+        "orientation": 1.0,
+        "display": 0.9349,
+        "retry_below": 0.4
+      },
+      "warnings": [],
+      "orientation_applied": 0,
+      "orientation": {
+        "k": 0,
+        "method": "classifier_fast",
+        "confidence": 1.0,
+        "margin": 1.0,
+        "ambiguous": false
+      },
+      "display": {
+        "status": "ok",
+        "accepted": true,
+        "digits": "00400065",
+        "value_str": "00400.065",
+        "ocr_conf": 0.9349,
+        "effective_conf": 0.9349,
+        "method": "mechanical_slots",
+        "grid": [
+          0.065,
+          0.84
+        ],
+        "last_wheel_estimated": false,
+        "transition_slots": 0
+      },
+      "serial": {
+        "status": "ok",
+        "accepted": true,
+        "text": "20261125613500",
+        "ocr_conf": 0.9492,
+        "effective_conf": 0.9492,
+        "method": "rec_only",
+        "filters": [
+          "gamma:0.60",
+          "clahe:2.0"
+        ]
+      },
+      "boxes": {
+        "display": [
+          329.49,
+          497.87,
+          1004.7,
+          635.45
+        ],
+        "serial": [
+          479.33,
+          640.3,
+          907.93,
+          694.58
+        ]
+      }
+    },
+    {
+      "image": "example/20261208_152403.jpg",
+      "status": "low_confidence",
+      "action": "review",
+      "message_code": "review_display",
+      "confidence": {
+        "inference": 0.729,
+        "orientation": 1.0,
+        "display": 0.729,
+        "retry_below": 0.4
+      },
+      "warnings": [
+        "display_low_confidence"
+      ],
+      "orientation_applied": 180,
+      "orientation": {
+        "k": 2,
+        "method": "classifier_fast",
+        "confidence": 1.0,
+        "margin": 1.0,
+        "ambiguous": false
+      },
+      "display": {
+        "status": "low_confidence",
+        "accepted": false,
+        "digits": "08151000",
+        "value_str": "",
+        "ocr_conf": 0.729,
+        "effective_conf": 0.729,
+        "method": "rec_only:tight",
+        "grid": null,
+        "last_wheel_estimated": false,
+        "transition_slots": 0
+      },
+      "serial": {
+        "status": "low_confidence",
+        "accepted": false,
+        "text": "20204019930916",
+        "ocr_conf": 0.7407,
+        "effective_conf": 0.7407,
+        "method": "rec_only",
+        "filters": [
+          "grayscale",
+          "clahe:2.0"
+        ]
+      },
+      "boxes": {
+        "display": [
+          341.7,
+          379.26,
+          1129.25,
+          586.38
+        ],
+        "serial": [
+          480.32,
+          573.33,
+          992.84,
+          679.04
+        ]
+      }
+    },
+    {
+      "image": "example/20261208_152107.jpg",
+      "status": "low_confidence",
+      "action": "review",
+      "message_code": "review_display",
+      "confidence": {
+        "inference": 0.7097,
+        "orientation": 1.0,
+        "display": 0.7097,
+        "retry_below": 0.4
+      },
+      "warnings": [
+        "display_low_confidence"
+      ],
+      "orientation_applied": 0,
+      "orientation": {
+        "k": 0,
+        "method": "classifier_fast",
+        "confidence": 1.0,
+        "margin": 1.0,
+        "ambiguous": false
+      },
+      "display": {
+        "status": "low_confidence",
+        "accepted": false,
+        "digits": "00",
+        "value_str": "",
+        "ocr_conf": 0.7097,
+        "effective_conf": 0.3549,
+        "method": "det_rec:padded",
+        "grid": null,
+        "last_wheel_estimated": false,
+        "transition_slots": 0
+      },
+      "serial": {
+        "status": "ok",
+        "accepted": true,
+        "text": "20261125613508",
+        "ocr_conf": 0.9941,
+        "effective_conf": 0.9941,
+        "method": "rec_only",
+        "filters": [
+          "gamma:0.60",
+          "clahe:2.0"
+        ]
+      },
+      "boxes": {
+        "display": [
+          183.7,
+          345.76,
+          1144.74,
+          549.27
+        ],
+        "serial": [
+          415.59,
+          544.23,
+          1018.07,
+          625.34
+        ]
+      }
+    }
+  ]
+}

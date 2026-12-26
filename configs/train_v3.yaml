@@ -1,0 +1,48 @@
+# Fine-tune v3_960: initialise from the v2 checkpoint and train on v3
+# (A + corrected B + 724 unique human-reviewed example photos).
+model: models/trained/v2_960_best.pt
+data: data/processed/gas_meter_det_v3/data.yaml
+
+epochs: 80
+patience: 20
+imgsz: 960
+batch: 8
+device: 0
+workers: 8
+cache: disk
+seed: 0
+deterministic: true
+amp: true
+pretrained: true
+
+optimizer: AdamW
+lr0: 0.001
+lrf: 0.01
+warmup_epochs: 1.0
+weight_decay: 0.0005
+cos_lr: false
+freeze: null
+
+# Same augmentation policy as v2 (no horizontal flip: mirrored digits are not real).
+mosaic: 0.5
+close_mosaic: 10
+mixup: 0.0
+copy_paste: 0.0
+fliplr: 0.0
+flipud: 0.0
+degrees: 5.0
+translate: 0.1
+scale: 0.4
+shear: 2.0
+perspective: 0.0005
+hsv_h: 0.0
+hsv_s: 0.3
+hsv_v: 0.4
+
+project: runs/detect
+name: v3_960
+exist_ok: true
+plots: true
+val: true
+save: true
+verbose: true

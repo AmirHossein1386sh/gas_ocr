@@ -1,0 +1,52 @@
+# Baseline fine-tune of YOLO26n on the unified 2-class gas-meter dataset.
+# Head is re-initialised automatically by Ultralytics (nc 80 -> 2); backbone,
+# neck and box-regression branches are transferred from COCO weights.
+model: models/yolo26n.pt
+data: data/processed/gas_meter_det/data.yaml
+
+epochs: 100
+patience: 25
+imgsz: 640
+batch: 16
+device: 0
+workers: 8
+cache: disk
+seed: 0
+deterministic: true
+amp: true
+pretrained: true
+
+# Small dataset (<1000 images): explicit AdamW + low LR, no backbone freeze
+# because the meter domain is far from COCO.
+optimizer: AdamW
+lr0: 0.001
+lrf: 0.01
+warmup_epochs: 1.0
+weight_decay: 0.0005
+cos_lr: false
+freeze: null
+
+# Augmentation tuned for text-bearing meter regions.
+mosaic: 0.5
+close_mosaic: 10
+mixup: 0.0
+copy_paste: 0.0
+fliplr: 0.0        # mirrored digits are not a real-world condition
+flipud: 0.0
+degrees: 5.0
+translate: 0.1
+scale: 0.4
+shear: 2.0
+perspective: 0.0005
+hsv_h: 0.0
+hsv_s: 0.3
+hsv_v: 0.4
+
+# Output
+project: runs/detect
+name: baseline_640
+exist_ok: true
+plots: true
+val: true
+save: true
+verbose: true

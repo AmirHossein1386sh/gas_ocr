@@ -1,0 +1,106 @@
+# =============================================================================
+# Gas meter OCR - .gitignore
+# =============================================================================
+# IMPORTANT: model weights are intentionally tracked in this repository
+# (GitHub):
+#   models/yolo26n.pt
+#   models/trained/*.pt          (YOLO checkpoints, orientation, slot CNN)
+#   models/exported/*.onnx       (exported detectors)
+#   assets/engine/v1/*.onnx      (runtime ONNX assets used by gas_engine/)
+#   assets/engine/v1/manifest.json
+# Do NOT add *.pt / *.onnx / model directories to this file.
+# The explicit negations below guarantee they are never ignored.
+!models/
+!models/**
+!assets/
+!assets/**
+
+# Third-party PaddleOCR source checkout (~2.1 GB, has its own .git).
+# This is an external dependency, not a project model: re-clone it if needed.
+/models/PaddleOCR/
+
+# =============================================================================
+# Python
+# =============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Test / lint / type-check caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.pyre/
+.pytype/
+.hypothesis/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+*.eggs/
+
+# =============================================================================
+# Project data & generated artifacts
+# =============================================================================
+
+# Raw Roboflow dataset zips (~526 MB; the large zip also exceeds GitHub's
+# 100 MB per-file limit). Re-download instead of committing.
+/dataset/
+
+# Processed YOLO datasets, mined crops, CNNs shards (~5.5 GB, all rebuildable
+# by scripts/prepare_dataset.py, build_a_only.py, apply_B_review.py,
+# build_v3.py, mine_slot_dataset.py)
+/data/processed/
+
+# Training / evaluation / prediction outputs and logs (Ultralytics runs/,
+# weights copies, plots, server pid/log files). Rebuildable by scripts.
+/runs/
+
+# Logs and pid files
+*.log
+*.pid
+
+# Ultralytics / caching
+*.cache
+.cache/
+
+# =============================================================================
+# Local tooling & OS / editor files
+# =============================================================================
+.freebuff/
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Environment / secrets
+.env
+.env.*
