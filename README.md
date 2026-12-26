@@ -98,9 +98,11 @@ and extracted by Android at install time.
    - `gas-ocr-android-<version>-universal.apk` (arm64 + x86_64)
    - `gas-ocr-android-<version>-arm64-v8a.apk`
    - `gas-ocr-android-<version>-x86_64.apk`
-4. **Release**: pushing a `v*` tag (for example `git tag v1.0.0 && git push origin v1.0.0`)
-   or running the workflow manually with `release_tag=v1.0.0` publishes a GitHub Release
-   and attaches all three APKs to it.
+4. **Release**:
+   - every push to `main` (and manual runs without `release_tag`) publishes a pre-release
+     `v<version>-build.<run_number>` with all three APKs;
+   - pushing a `v*` tag (for example `git tag v1.0.0 && git push origin v1.0.0`) or
+     running the workflow manually with `release_tag=v1.0.0` publishes a stable release.
 
 Release APKs use the debug signing key on purpose, so they are installable for testing
 without repository secrets.
