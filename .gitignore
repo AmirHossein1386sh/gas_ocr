@@ -71,10 +71,14 @@ ENV/
 # 100 MB per-file limit). Re-download instead of committing.
 /dataset/
 
-# Processed YOLO datasets, mined crops, CNNs shards (~5.5 GB, all rebuildable
-# by scripts/prepare_dataset.py, build_a_only.py, apply_B_review.py,
-# build_v3.py, mine_slot_dataset.py)
-/data/processed/
+# Local datasets, annotations and raw photo collections (raw zips, processed
+# YOLO datasets ~5.5 GB, GT crops, labeling reviews, example photos). All are
+# kept local and rebuildable with the scripts in scripts/.
+/data/
+/example/
+
+# Generated evaluation reports, metrics and charts (regenerate with scripts/)
+/reports/
 
 # Training / evaluation / prediction outputs and logs (Ultralytics runs/,
 # weights copies, plots, server pid/log files). Rebuildable by scripts.
