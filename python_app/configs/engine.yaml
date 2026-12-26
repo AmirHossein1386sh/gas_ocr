@@ -1,0 +1,183 @@
+# Gas meter OCR engine configuration (v1).
+# Every threshold lives here so it can be calibrated without touching code.
+engine:
+  version: "1.0.0"
+  config_version: 1
+
+paths:
+  assets: assets/engine/v1
+  detector: detector_v3_960.onnx
+  orientation: orientation_4class.onnx
+  ocr_det: ppocr_v5_det_mobile.onnx
+  ocr_rec: ppocr_v5_en_rec_mobile.onnx
+  ocr_cls: ppocr_cls_mobile.onnx
+  slot_cnn: slot_digit_cnn.onnx
+
+detector:
+  imgsz: 960
+  conf_threshold: 0.25
+  nms_iou: 0.70
+  max_det_per_class: 20
+  classes: ["display", "serial"]
+  rescue_conf: 0.55
+  adaptive_rescue: true
+  # Optional fixed (unconditional) enhancement pass; used only for ablation.
+  fixed_ops: []
+
+orientation:
+  enabled: true
+  imgsz: 256
+  min_conf: 0.60
+  input_name: "images"
+  # Fast path: calibrated classifier probability and top1-top2 margin.
+  fast_prob: 0.95
+  fast_margin: 0.55
+  # 4-rotation TTA acceptance and ambiguity margins.
+  accept_prob: 0.80
+  accept_margin: 0.30
+  ambiguous_margin: 0.20
+  tta: true
+  # Independent evidence fusion when TTA is not decisive.
+  evidence_enabled: true
+  evidence_min_crop_height: 50
+  evidence_line_cls_min_conf: 0.75
+  evidence_serial_min_conf: 0.75
+  evidence_flip_min: 0.60
+  # Evidence for another rotation must beat the TTA top by this log-odds margin
+  # before it may overturn a confident classifier (guards against overconfident
+  # wrong 180 predictions on atypical upright photos).
+  evidence_override_margin: 1.0
+  # Log-odds weights for the evidence cues (calibrated on validation/hard set).
+  evidence_weights:
+    det_display: 1.5
+    det_serial: 2.0
+    line_cls: 2.2
+    serial_ocr: 2.0
+    red_cue: 1.5
+    slot_legibility: 2.0
+  red_cue_min_area: 0.015
+  # Legacy keys kept for the raw ablation (OCR fallback only).
+  ocr_fallback: true
+  ocr_fallback_min_conf: 0.88
+
+confidence:
+  # Below this inference confidence the app must ask the user to retake.
+  retry_below: 0.40
+
+quality:
+  # Metrics are computed on a downscaled copy (max side 640).
+  blur_lap_var_min: 55.0
+  dark_mean_max: 0.30
+  dark_median_max: 0.28
+  bright_mean_min: 0.76
+  bright_p98_min: 0.985
+  bright_sat_frac_min: 0.45
+  low_contrast_std_min: 0.115
+  noisy_sigma_max: 0.060
+  glare_frac_max: 0.020
+  low_res_short_min: 420
+
+crop:
+  display_pad_x: 0.10
+  display_pad_y: 0.10
+  serial_pad_x: 0.12
+  serial_pad_y: 0.30
+
+ocr:
+  display:
+    # Acceptance is strict: only a confident mechanical-slot read is "ok";
+    # other cases stay "low_confidence" with a provisional candidate.
+    min_conf: 0.70
+    fallback_min_conf: 0.88
+    line_fallback: true
+    det_rec_fallback: true
+    use_rec_only: true
+    mechanical:
+      enabled: true
+      slots: 8
+      y_start: 0.14
+      y_end: 0.86
+      slot_width_frac: 0.92
+      border_pad: 8
+      # Coarse grids: x_start (left edge of wheel 1) x total span of all wheels.
+      x_starts: [0.05, 0.065, 0.08, 0.095]
+      spans: [0.84, 0.88, 0.92]
+      top_k: 3
+      cnn_top_k: 2
+      # Slot variants are separated by "|" for sequential ops; raw is implicit.
+      slot_variants: ["clahe:2.0", "gamma:0.55", "gamma:0.55|clahe:2.0", "clahe:3.0"]
+      skip_variant_if_conf: 0.88
+      accept_mean_conf: 0.83
+      accept_min_conf: 0.55
+      # Optional fixed enhancement for every slot (ablation only).
+      fixed_variants: []
+      # Multi-head slot CNN (state aligned/transition/unreadable, digit, pair).
+      use_slot_cnn: true
+      # Slot-CNN v2 resolution gates (calibrated probabilities).
+      transition:
+        align_fast_state: 0.80
+        align_fast_digit: 0.70
+        align_state_min: 0.55
+        align_digit_min: 0.40
+        trans_state_min: 0.55
+        pair_min: 0.60
+        unreadable_state_min: 0.55
+        split_share_min: 0.25
+        split_probe_conf: 0.65
+        split_vote_share_min: 0.20
+        carry_check: true
+        last_unreadable_as_zero: true
+        ocr_veto_conf: 0.90
+        ocr_disagree_penalty: 0.75
+        ocr_verify_variants: true
+      # Local alignment search for slots that are not confidently aligned.
+      phase_search:
+        enabled: true
+        dx_fracs: [-0.12, 0.0, 0.12]
+        dy_fracs: [-0.08, 0.0, 0.08]
+        align_recover_state: 0.70
+        align_recover_digit: 0.65
+        align_recover_joint: 0.50
+        digit_conflict_margin: 0.05
+    # Only full 8-slot readings may be accepted (slot path resolves the last
+    # wheel to its lower digit or estimates it as 0 when unreadable; whole-line
+    # 7-digit reads remain unaccepted provisional candidates).
+    required_digits: 8
+    line_variants: true
+    line_crops: ["tight", "padded"]
+    line_max_crops: 2
+  serial:
+    # Raised from 0.70 after calibration-split review of accepted crops
+    # (false accepts were observed at 0.74/0.75).
+    min_conf: 0.80
+    crop_variants: true
+    # Optional fixed enhancement tried unconditionally (ablation only).
+    fixed_ops: []
+    min_digits: 8
+    max_digits: 16
+    upscale_min_height: 72
+    max_upscale: 3.0
+
+validation:
+  display_min_digits: 7
+  display_max_digits: 8
+  decimal_places: 3
+
+preprocess:
+  rescue_ops:
+    dark: ["gamma:0.55", "clahe:2.0"]
+    bright: ["gamma:1.55", "clahe:1.5"]
+    low_contrast: ["clahe:2.2"]
+    noisy: ["bilateral:5", "clahe:1.8"]
+    blurry: ["unsharp:1.2:1.5"]
+  crop_ops:
+    dark: ["gamma:0.60", "clahe:2.0"]
+    bright: ["gamma:1.45", "clahe:1.8"]
+    low_contrast: ["clahe:2.2"]
+    noisy: ["bilateral:5", "clahe:2.0", "unsharp:1.0:1.2"]
+    blurry: ["unsharp:1.4:1.6"]
+    glare: ["clahe:1.8"]
+
+runtime:
+  onnx_intra_threads: 0
+  onnx_inter_threads: 0

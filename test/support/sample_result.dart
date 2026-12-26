@@ -1,0 +1,40 @@
+/// Minimal engine response shaped like `MeterEngine.analyze_bytes()` output.
+Map<String, dynamic> sampleEngineJson() => <String, dynamic>{
+      'schema_version': '1.0',
+      'status': 'ok',
+      'action': 'accept',
+      'message_code': 'accept',
+      'confidence': <String, dynamic>{
+        'inference': 0.9511,
+        'orientation': 1.0,
+        'display': 0.9511,
+        'retry_below': 0.4,
+      },
+      'image': <String, dynamic>{
+        'input_width': 1500,
+        'input_height': 844,
+        'width': 1500,
+        'height': 844,
+        'orientation_applied': 0,
+      },
+      'display': <String, dynamic>{
+        'status': 'ok',
+        'raw_text': '00041838',
+        'digits': '00041838',
+        'value_str': '00041.838',
+        'value': 41.838,
+        'ocr_conf': 0.9511,
+        'effective_conf': 0.9511,
+        'method': 'mechanical_slots',
+        'accepted': true,
+        'valid': true,
+      },
+      'serial': <String, dynamic>{
+        'status': 'ok',
+        'value_str': '20240404195529',
+        'ocr_conf': 0.8542,
+        'effective_conf': 0.8542,
+      },
+      'warnings': <String>[],
+      'timings_ms': <String, dynamic>{'total': 775.2},
+    };

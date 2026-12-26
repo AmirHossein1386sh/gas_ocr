@@ -1,0 +1,20 @@
+name: gas_ocr_android
+description: On-device gas-meter OCR test app running the reference Python engine via Serious Python.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  image_picker: ^1.2.4
+  serious_python: ^6.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

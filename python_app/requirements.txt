@@ -1,0 +1,13 @@
+numpy==2.5.4
+opencv-python-headless==5.0.0.93
+pillow==13.0.0
+PyYAML==6.0.3
+onnxruntime==1.32.0
+rapidocr==3.10.1
+pyclipper==1.4.0
+shapely==2.2.0
+omegaconf==2.4.0
+tqdm==4.70.2
+requests==2.34.2
+colorlog==6.12.0
+six==1.17.0
