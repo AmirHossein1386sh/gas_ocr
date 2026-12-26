@@ -1,13 +1,14 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
     id("dev.flutter.flutter-gradle-plugin")
 }
 
 android {
     namespace = "com.gasocr.android"
     compileSdk = flutter.compileSdkVersion
-    // The jni plugin (used by Serious Python) builds a small C/C++ shim with CMake/NDK.
-    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -20,9 +21,8 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        // Only 64-bit targets are built: pass `--target-platform android-arm64,android-x64`
-        // (onnxruntime Android wheels do not exist for 32-bit ABIs). Do not hardcode
-        // ndk.abiFilters here because it conflicts with `--split-per-abi`.
+        // Only 64-bit targets are built: pass `--target-platform android-arm64,android-x64`.
+        // Do not hardcode ndk.abiFilters here because it conflicts with `--split-per-abi`.
     }
 
     buildTypes {
@@ -36,13 +36,27 @@ android {
 
     packaging {
         jniLibs {
-            // The embedded Python runtime and Android wheels produce huge ELF files;
+            // ONNX Runtime and OpenCV ship ~100 MB of native libraries per ABI;
             // compress them in the APK (Android extracts them on install).
             useLegacyPackaging = true
-            // jni_flutter still emits a 32-bit helper; this app is 64-bit only.
+            // 64-bit only: drop the 32-bit libraries bundled in the AARs.
             excludes += "**/armeabi-v7a/**"
+            excludes += "**/x86/**"
         }
     }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    implementation("org.opencv:opencv:4.9.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
 }
 
 flutter {

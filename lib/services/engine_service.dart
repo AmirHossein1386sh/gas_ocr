@@ -1,13 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:serious_python/serious_python.dart';
+import 'package:flutter/services.dart';
 
 import '../models/analysis_result.dart';
 
-/// Raised when the embedded Python bridge cannot start or report ready.
+/// Raised when the native engine cannot load its models or report ready.
 class EngineStartupException implements Exception {
   const EngineStartupException(this.message);
 
@@ -17,7 +15,7 @@ class EngineStartupException implements Exception {
   String toString() => message;
 }
 
-/// Raised when an analysis request fails or returns a non-200 response.
+/// Raised when an analysis request fails or returns an invalid payload.
 class EngineRequestException implements Exception {
   const EngineRequestException(this.message);
 
@@ -27,153 +25,100 @@ class EngineRequestException implements Exception {
   String toString() => message;
 }
 
-/// Client surface used by the UI; implemented by [PythonEngineService].
+/// Client surface used by the UI; implemented by [NativeEngineService].
 abstract class EngineClient {
   void start();
   Future<void> waitUntilReady();
   Future<AnalysisResult> analyze(Uint8List imageBytes);
 }
 
-/// Runs the unmodified Python engine via Serious Python and calls its loopback
-/// HTTP bridge (see `python_app/main.py`).
-class PythonEngineService implements EngineClient {
-  PythonEngineService({this.port = 55001});
+/// Runs the on-device Kotlin/ONNX Runtime engine through the
+/// `gas_ocr/engine` MethodChannel bridge (see `EngineBridge.kt`).
+class NativeEngineService implements EngineClient {
+  NativeEngineService({MethodChannel? channel})
+      : _channel = channel ?? const MethodChannel('gas_ocr/engine');
 
-  final int port;
+  final MethodChannel _channel;
 
   bool _started = false;
   Object? _startError;
-
-  Uri _uri(String path) => Uri.parse('http://127.0.0.1:$port$path');
 
   @override
   void start() {
     if (_started) return;
     _started = true;
     _startError = null;
-    // With sync=false the future resolves once the Python worker thread has
-    // been spawned (or failed to spawn), not when main.py exits.
+    // `start` only queues model loading on the native worker thread; readiness
+    // is observed through the local `status` method without any timeout.
     unawaited(
-      SeriousPython.run(
-        environmentVariables: <String, String>{'GAS_OCR_PORT': '$port'},
-      ).then<void>(
-        (result) {
-          if (result != null) {
-            _started = false;
-            _startError = EngineStartupException(
-              'اجرای پایتون ناموفق بود: $result',
-            );
-          }
-        },
-        onError: (Object error, StackTrace stackTrace) {
-          _started = false;
-          _startError = EngineStartupException('خطا در اجرای پایتون: $error');
-        },
-      ),
+      _channel.invokeMethod<void>('start').catchError((Object error) {
+        _started = false;
+        _startError = EngineStartupException(
+          'ارسال فرمان شروع به موتور بومی ناموفق بود: $error',
+        );
+      }),
     );
   }
 
   @override
-  Future<void> waitUntilReady({
-    Duration timeout = const Duration(seconds: 120),
-  }) async {
-    final deadline = DateTime.now().add(timeout);
-    Object? lastError;
-    while (DateTime.now().isBefore(deadline)) {
+  Future<void> waitUntilReady() async {
+    while (true) {
       final startError = _startError;
       if (startError != null) {
         _startError = null;
         throw startError;
       }
+      Map<Object?, Object?> status;
       try {
-        final body = await _request(
-          'GET',
-          '/health',
-          timeout: const Duration(seconds: 3),
-        );
-        final payload = jsonDecode(body);
-        if (payload is Map<String, dynamic>) {
-          if (payload['ok'] == true) return;
-          final detail = payload['error'];
-          if (detail != null && detail.toString().trim().isNotEmpty) {
-            throw EngineStartupException(
-              'راهاندازی موتور ناموفق بود:\n$detail',
-            );
-          }
-        }
-      } on EngineStartupException {
-        rethrow;
+        final raw = await _channel.invokeMethod<Object?>('status');
+        status = raw is Map ? raw : const <Object?, Object?>{};
       } catch (error) {
-        lastError = error;
+        _started = false;
+        throw EngineStartupException('وضعیت موتور بومی خوانده نشد: $error');
       }
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      final state = status['state']?.toString() ?? 'starting';
+      if (state == 'ready') return;
+      if (state == 'failed') {
+        _started = false;
+        final detail = status['error']?.toString().trim() ?? '';
+        throw EngineStartupException(
+          'راه‌اندازی موتور ناموفق بود:\n'
+          '${detail.isEmpty ? 'خطای نامشخص در بارگذاری مدل‌ها' : detail}',
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
     }
-    throw EngineStartupException(
-      'موتور OCR در زمان مقرر آماده نشد'
-      '${lastError == null ? '' : ' ($lastError)'}',
-    );
   }
 
   @override
   Future<AnalysisResult> analyze(Uint8List imageBytes) async {
-    final body = await _request(
-      'POST',
-      '/analyze',
-      body: imageBytes,
-      timeout: const Duration(minutes: 3),
-    );
-    final decoded = jsonDecode(body);
+    final String? body;
+    try {
+      body = await _channel.invokeMethod<String>('analyze', <String, Object>{
+        'bytes': imageBytes,
+        'source': 'image',
+      });
+    } on PlatformException catch (error) {
+      final detail = error.details?.toString().trim();
+      throw EngineRequestException(
+        'تحلیل بومی ناموفق بود: ${error.message ?? error.code}'
+        '${detail == null || detail.isEmpty ? '' : '\n$detail'}',
+      );
+    } on MissingPluginException catch (error) {
+      throw EngineRequestException('پل بومی موتور در دسترس نیست: $error');
+    }
+    if (body == null || body.isEmpty) {
+      throw const EngineRequestException('پاسخ موتور خالی بود');
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(body);
+    } catch (error) {
+      throw EngineRequestException('پاسخ موتور JSON معتبر نبود: $error');
+    }
     if (decoded is! Map<String, dynamic>) {
       throw const EngineRequestException('پاسخ موتور JSON معتبر نبود');
     }
     return AnalysisResult.fromJson(decoded);
-  }
-
-  Future<String> _request(
-    String method,
-    String path, {
-    Uint8List? body,
-    required Duration timeout,
-  }) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 3);
-    try {
-      final request = await client.openUrl(method, _uri(path)).timeout(timeout);
-      if (body != null) {
-        request.headers.contentType = ContentType.binary;
-        request.headers.contentLength = body.length;
-        request.add(body);
-      }
-      final response = await request.close().timeout(timeout);
-      final text =
-          await response.transform(utf8.decoder).join().timeout(timeout);
-      if (response.statusCode != HttpStatus.ok) {
-        throw EngineRequestException(_describeError(response.statusCode, text));
-      }
-      return text;
-    } on EngineRequestException {
-      rethrow;
-    } on TimeoutException {
-      throw const EngineRequestException('پاسخ موتور بیش از حد طول کشید');
-    } on SocketException catch (error) {
-      throw EngineRequestException('اتصال به موتور برقرار نشد: ${error.message}');
-    } finally {
-      client.close(force: true);
-    }
-  }
-
-  String _describeError(int statusCode, String body) {
-    try {
-      final decoded = jsonDecode(body);
-      if (decoded is Map<String, dynamic>) {
-        final message = decoded['message'] ?? decoded['detail'] ?? decoded['error'];
-        if (message != null) {
-          return 'خطای موتور (HTTP $statusCode): $message';
-        }
-      }
-    } catch (_) {
-      // Fall through to the raw body.
-    }
-    return 'خطای موتور (HTTP $statusCode): $body';
   }
 }

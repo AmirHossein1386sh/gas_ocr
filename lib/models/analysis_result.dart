@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-/// Typed read-only view over the JSON contract returned by the Python engine.
+/// Typed read-only view over the JSON contract returned by the native engine.
 class AnalysisResult {
   const AnalysisResult({
     required this.raw,

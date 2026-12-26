@@ -1,14 +1,16 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Needed only for the loopback HTTP bridge to the Python engine (127.0.0.1). -->
-    <uses-permission android:name="android.permission.INTERNET" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- ONNX Runtime's AAR declares network permissions for optional features;
+         this app runs fully offline, so strip them from the merged manifest. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
     <application
         android:label="Gas OCR Lab"
         android:name="${applicationName}"
         android:icon="@drawable/ic_launcher"
         android:allowBackup="false"
         android:supportsRtl="true"
-        android:largeHeap="true"
-        android:usesCleartextTraffic="true">
+        android:largeHeap="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"

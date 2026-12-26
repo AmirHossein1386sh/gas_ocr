@@ -1,5 +1,5 @@
 name: gas_ocr_android
-description: On-device gas-meter OCR test app running the reference Python engine via Serious Python.
+description: On-device gas-meter OCR app running a native Kotlin + ONNX Runtime + OpenCV engine.
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -10,7 +10,6 @@ dependencies:
   flutter:
     sdk: flutter
   image_picker: ^1.2.4
-  serious_python: ^6.2.0
 
 dev_dependencies:
   flutter_test:

@@ -13,7 +13,7 @@ enum _EnginePhase { starting, ready, failed }
 class HomePage extends StatefulWidget {
   const HomePage({super.key, this.engine});
 
-  /// Injectable for tests; defaults to the real Python-backed service.
+  /// Injectable for tests; defaults to the native Kotlin/ONNX service.
   final EngineClient? engine;
 
   @override
@@ -35,7 +35,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _engine = widget.engine ?? PythonEngineService();
+    _engine = widget.engine ?? NativeEngineService();
     WidgetsBinding.instance.addPostFrameCallback((_) => _boot());
   }
 
@@ -188,7 +188,7 @@ class _HomePageState extends State<HomePage> {
               const LinearProgressIndicator(),
               const SizedBox(height: 8),
               Text(
-                'در حال تحلیل تصویر با موتور پایتون...',
+                'در حال تحلیل تصویر با موتور بومی...',
                 style: theme.textTheme.bodyMedium,
               ),
             ],
@@ -235,7 +235,7 @@ class _HomePageState extends State<HomePage> {
           child: ListTile(
             leading: Icon(Icons.check_circle, color: Colors.green.shade700),
             title: const Text('موتور آماده'),
-            subtitle: const Text('موتور پایتون داخل اپ اجرا می‌شود'),
+            subtitle: const Text('موتور بومی Kotlin/ONNX روی دستگاه اجرا می‌شود'),
           ),
         );
       case _EnginePhase.failed:

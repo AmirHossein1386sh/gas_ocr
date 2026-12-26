@@ -21,10 +21,6 @@ android/key.properties
 *.jks
 *.keystore
 
-# Python (staged engine copy is source-only)
-__pycache__/
-*.py[cod]
-
 # OS / tooling
 .DS_Store
 Thumbs.db
