@@ -5,7 +5,7 @@
   "assets_dir": "assets/engine/v1",
   "config": {
     "file": "engine_config.json",
-    "sha256": "64d5e5f683e9763bf1a4a5905d8f05045bae54afb6fe9b37c062b4015abeea0b"
+    "sha256": "bb84b5b44e347638c052becbc89aa3553d5b7f786181ffab677b6d47fc9de7c8"
   },
   "total_model_bytes": 23962033,
   "models": [

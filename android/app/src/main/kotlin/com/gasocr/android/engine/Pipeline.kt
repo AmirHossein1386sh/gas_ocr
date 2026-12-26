@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.Rect
 import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
@@ -80,13 +81,57 @@ class Pipeline(
 
         // 4) display window
         t0 = System.nanoTime()
-        val dispOut = readDisplay(imgUp, detByName["display"])
+        var dispOut = readDisplay(imgUp, detByName["display"])
+
+        // 4b) display zoom rescue: only when raw detection missed the display
+        // entirely, and only keep the rescued box if OCR accepts a full reading.
+        // Otherwise a spurious low-quality box turns a clean retry into a noisy
+        // review without improving recognition.
+        var zoomSerialDets: List<Detection> = emptyList()
+        var zoomWasRun = false
+        var detectZoomMs = 0.0
+        if (cfg.b("detector.zoom_rescue", true) && detByName["display"] == null) {
+            val tz = System.nanoTime()
+            val zoom = detectZoomCandidates(imgUp, includeCenter = true)
+            zoomWasRun = true
+            zoomSerialDets = zoom.first.filter { it.name == "serial" }
+            val zdDisp = zoom.first.filter { it.name == "display" }.maxByOrNull { it.conf }
+            if (zdDisp != null) {
+                val candDisp = readDisplay(imgUp, zdDisp)
+                if (candDisp.optString("status") == "ok") {
+                    detByName["display"] = zdDisp
+                    dispOut = candDisp
+                    warnings.put("display_zoom_rescue")
+                }
+            }
+            detectZoomMs += msSince(tz)
+        }
         timings.put("ocr_display", msSince(t0))
 
-        // 5) printed serial line
+        // 5) printed serial line; fall back to low-threshold zoomed views only
+        // when the primary path did not accept a serial. Rescue boxes need strong
+        // geometry/length/OCR evidence and never replace an accepted primary read.
         t0 = System.nanoTime()
-        val serOut = readSerial(imgUp, detByName["serial"])
+        var serOut = readSerial(imgUp, detByName["serial"], emptyList(), detByName)
+        if (serOut.optString("status") != "ok" && cfg.b("detector.zoom_rescue", true)) {
+            if (!zoomWasRun) {
+                val tz = System.nanoTime()
+                val zoom = detectZoomCandidates(imgUp, includeCenter = false)
+                zoomSerialDets = zoom.first.filter { it.name == "serial" }
+                detectZoomMs += msSince(tz)
+            }
+            if (zoomSerialDets.isNotEmpty()) {
+                val rescued = readSerial(imgUp, detByName["serial"], zoomSerialDets, detByName)
+                if (rescued.optString("status") == "ok") {
+                    if (rescued.optBoolean("_zoom_rescue_used", false)) warnings.put("serial_zoom_rescue")
+                    rescued.remove("_zoom_rescue_used")
+                    serOut = rescued
+                }
+            }
+        }
+        serOut.remove("_zoom_rescue_used")
         timings.put("ocr_serial", msSince(t0))
+        if (detectZoomMs > 0.0) timings.put("detect_zoom", round1(detectZoomMs))
 
         timings.put("total", round1((System.nanoTime() - tStart) / 1_000_000.0))
 
@@ -521,16 +566,10 @@ class Pipeline(
 
         // 3) independent evidence fused as log-odds with TTA prior
         if (evidenceOn) {
-            val topProb = prior[order[0]]
-            val candsList = ArrayList<Int>()
-            if (topProb < 0.5) {
-                for (i in order) if (prior[i] >= max(0.05, 0.5 * topProb)) candsList.add(i)
-                while (candsList.size > 4) candsList.removeAt(candsList.size - 1)
-            } else {
-                candsList.add(order[0]); candsList.add(order[1])
-            }
-            if (info.has("fast_conflict") && !candsList.contains(0)) candsList.add(0)
-            val cands = candsList.distinct()
+            // TTA was not decisive (otherwise we returned above): score all four
+            // rotations with independent detector/OCR cues. Restricting evidence to
+            // the TTA top-2 hides the true upright rotation when TTA is wrong.
+            val cands = EngineRescuePolicy.rotationEvidenceCandidates(order.toList())
             val evReport = JSONObject()
             val votesTotal = DoubleArray(4)
             for (cand in cands) {
@@ -658,6 +697,65 @@ class Pipeline(
             }
         }
         return DetRes(bestDets, bestOps, trace)
+    }
+
+    // ================================================================ zoom rescue
+    private data class ZoomView(val name: String, val x0: Int, val y0: Int, val x1: Int, val y1: Int)
+
+    private fun iouBox(a: DoubleArray, b: DoubleArray): Double {
+        val xx1 = max(a[0], b[0]); val yy1 = max(a[1], b[1])
+        val xx2 = min(a[2], b[2]); val yy2 = min(a[3], b[3])
+        val inter = max(0.0, xx2 - xx1) * max(0.0, yy2 - yy1)
+        val ua = max(0.0, a[2] - a[0]) * max(0.0, a[3] - a[1]) +
+            max(0.0, b[2] - b[0]) * max(0.0, b[3] - b[1]) - inter
+        return inter / max(1e-9, ua)
+    }
+
+    private fun zoomViews(img: Mat, includeCenter: Boolean): List<ZoomView> {
+        val h = img.rows(); val w = img.cols()
+        fun mk(name: String, fx0: Double, fy0: Double, fx1: Double, fy1: Double): ZoomView =
+            ZoomView(
+                name,
+                max(0, PyMath.roundInt(fx0 * w)), max(0, PyMath.roundInt(fy0 * h)),
+                min(w, PyMath.roundInt(fx1 * w)), min(h, PyMath.roundInt(fy1 * h)),
+            )
+        val views = ArrayList<ZoomView>()
+        views.add(mk("top_center_40", 0.30, 0.0, 0.70, 0.40))
+        views.add(mk("top_right_50", 0.50, 0.0, 1.0, 0.50))
+        if (includeCenter) views.add(mk("center_45", 0.275, 0.275, 0.725, 0.725))
+        return views
+    }
+
+    /** Low-threshold detector sweep over 2x-zoom overlapping views. Returns (dets, view names). */
+    private fun detectZoomCandidates(imgUp: Mat, includeCenter: Boolean): Pair<List<Detection>, List<String>> {
+        val conf = cfg.d("detector.zoom_rescue_conf", 0.005).toFloat()
+        val raw = ArrayList<Detection>()
+        val used = ArrayList<String>()
+        for (v in zoomViews(imgUp, includeCenter)) {
+            val vw = v.x1 - v.x0; val vh = v.y1 - v.y0
+            if (vw < 32 || vh < 32) continue
+            val view = imgUp.submat(Rect(v.x0, v.y0, vw, vh))
+            val dets = try {
+                detector.detect(view, conf)
+            } finally {
+                view.release()
+            }
+            used.add(v.name)
+            for (d in dets) {
+                val b = d.xyxy
+                // Drop boxes clipped by the view border (partial serial suffixes are noise).
+                val m = 1.5
+                if (b[0] <= m || b[1] <= m || b[2] >= vw - m || b[3] >= vh - m) continue
+                val mb = doubleArrayOf(b[0] + v.x0, b[1] + v.y0, b[2] + v.x0, b[3] + v.y0)
+                if (mb[2] - mb[0] < 4.0 || mb[3] - mb[1] < 4.0) continue
+                raw.add(Detection(d.clsId, d.name, d.conf, mb))
+            }
+        }
+        val out = ArrayList<Detection>()
+        for (d in raw.sortedByDescending { it.conf }) {
+            if (out.none { it.name == d.name && iouBox(it.xyxy, d.xyxy) > 0.6 }) out.add(d)
+        }
+        return Pair(out, used)
     }
 
     // ================================================================== display
@@ -886,13 +984,24 @@ class Pipeline(
     }
 
     // =================================================================== serial
-    private fun readSerial(imgUp: Mat, det: Detection?): JSONObject {
+    private fun readSerial(
+        imgUp: Mat,
+        det: Detection?,
+        rescueDets: List<Detection>,
+        detMap: MutableMap<String, Detection>,
+    ): JSONObject {
         val ocfg = "ocr.serial"
         val minConf = cfg.d("$ocfg.min_conf", 0.80)
         val minD = cfg.i("$ocfg.min_digits", 8)
         val maxD = cfg.i("$ocfg.max_digits", 16)
         val upscaleMinH = cfg.i("$ocfg.upscale_min_height", 72)
         val maxUp = cfg.d("$ocfg.max_upscale", 3.0)
+        val zoomMinDigits = cfg.i("$ocfg.zoom_rescue_min_digits", 10)
+        val zoomMinHeightFrac = cfg.d("$ocfg.zoom_rescue_min_height_frac", 0.02)
+        val zoomMinWidthFrac = cfg.d("$ocfg.zoom_rescue_min_width_frac", 0.03)
+        val zoomMinAspect = cfg.d("$ocfg.zoom_rescue_min_aspect", 1.5)
+        val imgH = imgUp.rows().toDouble()
+        val imgW = imgUp.cols().toDouble()
         val base = JSONObject()
         base.put("status", "missing")
         base.put("box", JSONObject.NULL)
@@ -910,93 +1019,137 @@ class Pipeline(
         base.put("accepted", false)
         base.put("valid", false)
         base.put("candidates", JSONArray())
-        if (det == null) return base
 
-        val x1 = det.xyxy[0]; val y1 = det.xyxy[1]; val x2 = det.xyxy[2]; val y2 = det.xyxy[3]
+        // Primary detector box keeps the calibrated pipeline; zoom-rescue boxes
+        // are evaluated with tight padding because they are already local crops.
+        val evalList = ArrayList<Pair<Detection, Boolean>>()
+        if (det != null) evalList.add(Pair(det, false))
+        for (rd in rescueDets) {
+            val bw = rd.xyxy[2] - rd.xyxy[0]
+            val bh = rd.xyxy[3] - rd.xyxy[1]
+            // Reject tiny watermark/logo boxes that low-threshold zoom sweeps pick up.
+            if (!EngineRescuePolicy.zoomSerialBoxEligible(
+                    bw, bh, imgW, imgH, zoomMinHeightFrac, zoomMinWidthFrac, zoomMinAspect,
+                )
+            ) continue
+            if (evalList.any { iouBox(it.first.xyxy, rd.xyxy) > 0.5 }) continue
+            evalList.add(Pair(rd, true))
+        }
+        if (evalList.isEmpty()) return base
+
+        val candidates = ArrayList<JSONObject>()
+        val candDet = java.util.IdentityHashMap<JSONObject, Detection>()
+        val candCropQ = java.util.IdentityHashMap<JSONObject, JSONObject>()
+        val candRescue = java.util.IdentityHashMap<JSONObject, Boolean>()
+
+        for ((d, isRescue) in evalList) {
+            val pads: List<Pair<Double, Double>> = if (isRescue) {
+                listOf(Pair(0.0, 0.0), Pair(0.01, 0.02))
+            } else {
+                listOf(Pair(cfg.d("crop.serial_pad_x", 0.12), cfg.d("crop.serial_pad_y", 0.30)))
+            }
+            for ((padX, padY) in pads) {
+                val crop = ImageOps.paddedCrop(imgUp, d.xyxy, padX, padY, "serial").image
+                val cropQ = Quality.analyzeQuality(crop, cfg)
+                val cropQJson = JSONObject().put("overall", cropQ.overall).put("flags", JSONArray(cropQ.flags))
+                    .put("height", crop.rows()).put("width", crop.cols())
+
+                val variants = ArrayList<Pair<String, List<String>>>()
+                variants.add(Pair("raw", emptyList()))
+                if (isRescue) {
+                    variants.add(Pair("gray_clahe", listOf("grayscale", "clahe:2.0")))
+                } else if (cfg.b("$ocfg.crop_variants", true)) {
+                    for (g in Preprocess.cropVariantOps(cropQ, cfg, "serial")) variants.add(Pair(g.flag, g.ops))
+                }
+                val seen = HashSet<List<String>>()
+                // Preserve the calibrated primary path (its raw variant is implicit);
+                // zoom-rescue boxes need raw OCR to stay correctly padded.
+                if (!isRescue) seen.add(emptyList())
+                for ((vname, ops) in variants) {
+                    if (!seen.add(ops)) continue
+                    val proc: Mat = try {
+                        ImageOps.bgr3(if (ops.isNotEmpty()) Preprocess.applyOps(crop, ops) else crop)
+                    } catch (_: Exception) {
+                        continue
+                    }
+                    val applied = ArrayList<String>()
+                    if (ops.isNotEmpty()) applied.addAll(ops) else applied.add("raw")
+                    val (up, factor) = Preprocess.upscaleToMinSide(proc, upscaleMinH, maxUp)
+                    if (factor > 1.01) applied.add("upscale:" + String.format(Locale.US, "%.2f", factor))
+                    val (text, conf) = rec.recognize(up)
+                    if (text.isEmpty()) {
+                        if (up !== proc) up.release()
+                        if (proc !== crop) proc.release()
+                        continue
+                    }
+                    val cs = Postprocess.cleanSerial(text, minD, maxD)
+                    val valid = cs.getBoolean("valid")
+                    val cleanText = cs.getString("text")
+                    if (isRescue && !EngineRescuePolicy.zoomSerialTextAllowed(valid, cleanText, zoomMinDigits)) {
+                        if (up !== proc) up.release()
+                        if (proc !== crop) proc.release()
+                        continue
+                    }
+                    val eff = if (valid) conf * cs.getDouble("penalty") else conf * 0.4
+                    val accepted = valid && eff >= minConf
+                    val cand = JSONObject()
+                    cand.put("raw_text", text)
+                    cand.put("text", if (valid) cs.getString("text") else text)
+                    cand.put("digits", cs.getString("text"))
+                    cand.put("value_str", if (valid) cs.getString("text") else "")
+                    cand.put(
+                        "value",
+                        if (accepted && cs.getString("text").isNotEmpty()) cs.getString("text").toLong() else JSONObject.NULL,
+                    )
+                    cand.put("conf", PyMath.round(conf, 4))
+                    cand.put("effective_conf", PyMath.round(eff, 4))
+                    cand.put("valid", valid)
+                    cand.put("accepted", accepted)
+                    cand.put("method", if (isRescue) "zoom_rescue" else "rec_only")
+                    cand.put("filters", JSONArray(applied))
+                    cand.put("_rescue", isRescue)
+                    candDet[cand] = d
+                    candCropQ[cand] = cropQJson
+                    candRescue[cand] = isRescue
+                    candidates.add(cand)
+                    if (valid && eff >= minConf + 0.08 && (ops.isEmpty() || factor <= 1.01)) {
+                        if (ops.isEmpty() || vname == "fixed") {
+                            if (up !== proc) up.release()
+                            if (proc !== crop) proc.release()
+                            break
+                        }
+                    }
+                    if (up !== proc) up.release()
+                    if (proc !== crop) proc.release()
+                }
+                crop.release()
+            }
+        }
+        if (candidates.isEmpty()) return base
+
+        // Preserve the calibrated oracle selection: highest effective confidence,
+        // never longest-string preference. Stronger zoom candidates win naturally
+        // when the primary read failed; calibrated primary reads are not replaced
+        // by longer guesses.
+        val best: JSONObject = EngineRescuePolicy.selectSerialCandidate(candidates) ?: return base
+
+        val chosenDet = candDet[best] ?: evalList[0].first
+        val x1 = chosenDet.xyxy[0]; val y1 = chosenDet.xyxy[1]
+        val x2 = chosenDet.xyxy[2]; val y2 = chosenDet.xyxy[3]
         val h = imgUp.rows(); val w = imgUp.cols()
         base.put("box", JSONArray(listOf(PyMath.round(x1, 2), PyMath.round(y1, 2), PyMath.round(x2, 2), PyMath.round(y2, 2))))
         base.put(
             "box_norm",
             JSONArray(listOf(PyMath.round(x1 / w, 6), PyMath.round(y1 / h, 6), PyMath.round(x2 / w, 6), PyMath.round(y2 / h, 6))),
         )
-        base.put("det_conf", PyMath.round(det.conf.toDouble(), 4))
+        base.put("det_conf", PyMath.round(chosenDet.conf.toDouble(), 4))
         base.put("box_height_px", PyMath.round(y2 - y1, 2))
+        val chosenQ = candCropQ[best]
+        if (chosenQ != null) base.put("crop_quality", chosenQ)
+        if (chosenDet !== det) detMap["serial"] = chosenDet
+        if (candRescue[best] == true) base.put("_zoom_rescue_used", true)
 
-        val crop = ImageOps.paddedCrop(
-            imgUp, det.xyxy, cfg.d("crop.serial_pad_x", 0.12), cfg.d("crop.serial_pad_y", 0.30), "serial",
-        ).image
-        val cropQ = Quality.analyzeQuality(crop, cfg)
-        base.put(
-            "crop_quality",
-            JSONObject().put("overall", cropQ.overall).put("flags", JSONArray(cropQ.flags))
-                .put("height", crop.rows()).put("width", crop.cols()),
-        )
-
-        val variants = ArrayList<Pair<String, List<String>>>()
-        variants.add(Pair("raw", emptyList()))
-        // fixed_ops is empty in production (ablation only): ignored.
-        if (cfg.b("$ocfg.crop_variants", true)) {
-            for (g in Preprocess.cropVariantOps(cropQ, cfg, "serial")) variants.add(Pair(g.flag, g.ops))
-        }
-        val seen = HashSet<List<String>>()
-        seen.add(emptyList())
-        val candidates = ArrayList<JSONObject>()
-        for ((vname, ops) in variants) {
-            if (!seen.add(ops)) continue
-            val proc: Mat = try {
-                ImageOps.bgr3(if (ops.isNotEmpty()) Preprocess.applyOps(crop, ops) else crop)
-            } catch (_: Exception) {
-                continue
-            }
-            val applied = ArrayList<String>()
-            if (ops.isNotEmpty()) applied.addAll(ops) else applied.add("raw")
-            val (up, factor) = Preprocess.upscaleToMinSide(proc, upscaleMinH, maxUp)
-            if (factor > 1.01) applied.add("upscale:" + String.format(Locale.US, "%.2f", factor))
-            val (text, conf) = rec.recognize(up)
-            if (text.isEmpty()) {
-                if (up !== proc) up.release()
-                if (proc !== crop) proc.release()
-                continue
-            }
-            val cs = Postprocess.cleanSerial(text, minD, maxD)
-            val valid = cs.getBoolean("valid")
-            val eff = if (valid) conf * cs.getDouble("penalty") else conf * 0.4
-            val accepted = valid && eff >= minConf
-            val cand = JSONObject()
-            cand.put("raw_text", text)
-            cand.put("text", if (valid) cs.getString("text") else text)
-            cand.put("digits", cs.getString("text"))
-            cand.put("value_str", if (valid) cs.getString("text") else "")
-            cand.put(
-                "value",
-                if (accepted && cs.getString("text").isNotEmpty()) cs.getString("text").toLong() else JSONObject.NULL,
-            )
-            cand.put("conf", PyMath.round(conf, 4))
-            cand.put("effective_conf", PyMath.round(eff, 4))
-            cand.put("valid", valid)
-            cand.put("accepted", accepted)
-            cand.put("method", "rec_only")
-            cand.put("filters", JSONArray(applied))
-            candidates.add(cand)
-            if (valid && eff >= minConf + 0.08 && (ops.isEmpty() || factor <= 1.01)) {
-                if (ops.isEmpty() || vname == "fixed") {
-                    if (up !== proc) up.release()
-                    if (proc !== crop) proc.release()
-                    break
-                }
-            }
-            if (up !== proc) up.release()
-            if (proc !== crop) proc.release()
-        }
-        if (candidates.isEmpty()) return base
-        val acceptedCands = candidates.filter { it.optBoolean("accepted", false) }
-        val best: JSONObject = if (acceptedCands.isNotEmpty()) {
-            acceptedCands.maxByOrNull { it.optDouble("effective_conf", 0.0) }!!
-        } else {
-            val validCands = candidates.filter { it.optBoolean("valid", false) }
-            if (validCands.isNotEmpty()) validCands.maxByOrNull { it.optDouble("effective_conf", 0.0) }!!
-            else candidates.maxByOrNull { it.optDouble("effective_conf", 0.0) }!!
-        }
+        // Remove internal bookkeeping keys from the candidate exposed publicly.
         val accepted = best.optBoolean("accepted", false)
         base.put("raw_text", best.getString("raw_text"))
         base.put("text", best.getString("text"))
@@ -1018,5 +1171,50 @@ class Pipeline(
         base.put("candidates", pub)
         base.put("status", if (accepted) "ok" else "low_confidence")
         return base
+    }
+}
+
+/**
+ * Pure policy helpers for the rescue paths, kept separate so they can be unit-tested
+ * without loading ONNX models or OpenCV native code.
+ */
+internal object EngineRescuePolicy {
+    /** When TTA is not decisive, every rotation is scored by independent evidence. */
+    fun rotationEvidenceCandidates(order: List<Int>): List<Int> = order.distinct()
+
+    /** Geometry gate for low-threshold zoom serial boxes (rejects logos/watermarks/lines). */
+    fun zoomSerialBoxEligible(
+        boxW: Double,
+        boxH: Double,
+        imgW: Double,
+        imgH: Double,
+        minHeightFrac: Double,
+        minWidthFrac: Double,
+        minAspect: Double,
+    ): Boolean {
+        if (boxW <= 0.0 || boxH <= 0.0 || imgW <= 0.0 || imgH <= 0.0) return false
+        if (boxH / imgH < minHeightFrac) return false
+        if (boxW / imgW < minWidthFrac) return false
+        if (boxW / maxOf(1.0, boxH) < minAspect) return false
+        return true
+    }
+
+    /** Zoom-rescued serial reads must be clean and long (full barcode line). */
+    fun zoomSerialTextAllowed(valid: Boolean, cleanText: String, minDigits: Int): Boolean =
+        valid && cleanText.length >= minDigits
+
+    /**
+     * Serial candidate selection: accepted first, then valid, then any, choosing the
+     * highest effective confidence within the winning tier. Length is never a tie-break.
+     */
+    fun selectSerialCandidate(candidates: List<JSONObject>): JSONObject? {
+        if (candidates.isEmpty()) return null
+        fun bestIn(list: List<JSONObject>): JSONObject =
+            list.maxByOrNull { it.optDouble("effective_conf", 0.0) }!!
+        val accepted = candidates.filter { it.optBoolean("accepted", false) }
+        if (accepted.isNotEmpty()) return bestIn(accepted)
+        val valid = candidates.filter { it.optBoolean("valid", false) }
+        if (valid.isNotEmpty()) return bestIn(valid)
+        return bestIn(candidates)
     }
 }

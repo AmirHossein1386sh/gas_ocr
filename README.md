@@ -21,9 +21,11 @@ analysis JSON (schema_version "1.0")
 ```
 
 - `Pipeline.kt` is a production-path port of the reference Python pipeline: 4-class
-  orientation (fast path, TTA, evidence cues), detector with adaptive rescue, mechanical
-  wheel-slot reader (slot CNN + PP-OCR verifier), rec-only display line fallback, and serial
-  line reader. Ablation/legacy paths (det+rec fallback, fixed ops/variants, line orientation
+  orientation (fast path, TTA, all-rotation evidence cues), detector with adaptive rescue
+  plus low-threshold zoomed rescue for small/atypical barcode lines, mechanical wheel-slot
+  reader (slot CNN + PP-OCR verifier + component-centred fallback for tilted/covered wheel
+  rows), rec-only display line fallback, and serial line reader with confidence-gated zoom
+  rescue. Ablation/legacy paths (det+rec fallback, fixed ops/variants, line orientation
   classifier, debug dumps) were intentionally dropped.
 - Exactly 4 ONNX models are bundled under `android/app/src/main/assets/engine/v1/`
   (total ~24.0 MB):

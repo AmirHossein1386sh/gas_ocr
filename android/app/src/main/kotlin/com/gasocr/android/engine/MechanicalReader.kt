@@ -3,9 +3,11 @@ package com.gasocr.android.engine
 import org.json.JSONArray
 import org.json.JSONObject
 import org.opencv.core.Core
+import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.Rect
 import org.opencv.core.Scalar
+import org.opencv.imgproc.Imgproc
 import kotlin.math.abs
 
 data class MechanicalOutcome(
@@ -59,7 +61,19 @@ class MechanicalReader(private val cfg: EngineConfig, private val slotCnn: SlotC
 
     private data class CropBox(val x1: Int, val y1: Int, val x2: Int, val y2: Int)
 
+    private data class WheelComp(
+        val x: Int, val y: Int, val ww: Int, val hh: Int, val cx: Double, val cy: Double,
+    )
+
+    private data class ComponentProbe(
+        val wheel: Int, val dx: Double, val wf: Double, val dy: Double, val hf: Double, val opIdx: Int,
+    )
+
     companion object {
+        /** A component-centred wheel digit is unresolved when a rival digit is within margin. */
+        fun componentConflict(bestJoint: Double, secondJoint: Double, margin: Double): Boolean =
+            secondJoint >= bestJoint - margin
+
         /** Keep a single digit from a wheel-slot recognition result. */
         fun digit1(textIn: String): Pair<String, Boolean> {
             val cleaned = StringBuilder()
@@ -79,6 +93,237 @@ class MechanicalReader(private val cfg: EngineConfig, private val slotCnn: SlotC
             if (s.length == 1) return Pair(s, true)
             return Pair("", false)
         }
+    }
+
+    private fun median(vals: List<Double>): Double {
+        val s = vals.sorted()
+        val m = s.size / 2
+        return if (s.size % 2 == 1) s[m] else (s[m - 1] + s[m]) / 2.0
+    }
+
+    /**
+     * Component-centred fallback for transparent-cover / tilted / non-standard
+     * wheel rows where a fixed linear grid drifts off the rightmost red wheels.
+     * Locates the eight vertical wheel blobs (dark ink or red background), takes
+     * robust median wheel dimensions, then searches small shifts/scales around
+     * each wheel centre with the same slot CNN. Only used when the calibrated
+     * linear grid did not accept a reading.
+     */
+    private fun readComponentFallback(
+        img: Mat,
+        n: Int,
+        coarseReport: JSONArray,
+    ): GridResult? {
+        val mech = "ocr.display.mechanical"
+        val ccfg = "$mech.component_fallback"
+        if (!cfg.b("$ccfg.enabled", true)) return null
+        val h = img.rows()
+        val w = img.cols()
+        if (h < 16 || w < 32) return null
+
+        val hsv = Mat()
+        Imgproc.cvtColor(img, hsv, Imgproc.COLOR_BGR2HSV)
+        val darkV = cfg.d("$ccfg.dark_v_below", 125.0)
+        val redS = cfg.d("$ccfg.red_s_min", 55.0)
+        val redHLow = cfg.d("$ccfg.red_h_low_below", 15.0)
+        val redHHigh = cfg.d("$ccfg.red_h_high_above", 165.0)
+        val dark = Mat()
+        Core.inRange(hsv, Scalar(0.0, 0.0, 0.0), Scalar(179.0, 255.0, (darkV - 1.0).coerceAtLeast(0.0)), dark)
+        val redA = Mat()
+        val redB = Mat()
+        val red = Mat()
+        Core.inRange(hsv, Scalar(0.0, redS, 0.0), Scalar((redHLow - 1.0).coerceAtLeast(0.0), 255.0, 255.0), redA)
+        Core.inRange(hsv, Scalar((redHHigh + 1.0).coerceAtMost(179.0), redS, 0.0), Scalar(179.0, 255.0, 255.0), redB)
+        Core.bitwise_or(redA, redB, red)
+        val mask = Mat()
+        Core.bitwise_or(dark, red, mask)
+        val kernel = Mat(3, 3, CvType.CV_8U, Scalar(1.0))
+        val opened = Mat()
+        Imgproc.morphologyEx(mask, opened, Imgproc.MORPH_OPEN, kernel)
+        val labels = Mat()
+        val stats = Mat()
+        val centroids = Mat()
+        val count = Imgproc.connectedComponentsWithStats(opened, labels, stats, centroids, 8, CvType.CV_32S)
+
+        val comps = ArrayList<WheelComp>()
+        val minArea = cfg.d("$ccfg.min_area_frac", 0.008) * h * w
+        val minHFrac = cfg.d("$ccfg.min_height_frac", 0.25)
+        val maxHFrac = cfg.d("$ccfg.max_height_frac", 0.95)
+        val minWFrac = cfg.d("$ccfg.min_width_frac", 0.02)
+        val maxWFrac = cfg.d("$ccfg.max_width_frac", 0.18)
+        val minAspect = cfg.d("$ccfg.min_aspect", 1.0)
+        val statsRow = IntArray(stats.cols())
+        val centroidRow = DoubleArray(centroids.cols())
+        for (i in 1 until count) {
+            stats.get(i, 0, statsRow)
+            val x = statsRow[0]; val y = statsRow[1]
+            val ww = statsRow[2]; val hh = statsRow[3]
+            val area = statsRow[4]
+            if (area <= minArea) continue
+            if (hh <= minHFrac * h || hh >= maxHFrac * h) continue
+            if (ww <= minWFrac * w || ww >= maxWFrac * w) continue
+            if (hh <= minAspect * ww) continue
+            centroids.get(i, 0, centroidRow)
+            comps.add(WheelComp(x, y, ww, hh, centroidRow[0], centroidRow[1]))
+        }
+        hsv.release(); dark.release(); redA.release(); redB.release(); red.release()
+        mask.release(); kernel.release(); opened.release(); labels.release(); stats.release(); centroids.release()
+        if (comps.size != n) return null
+        comps.sortBy { it.x }
+
+        val baseW = median(comps.map { it.ww.toDouble() })
+        val baseH = median(comps.map { it.hh.toDouble() })
+        if (baseW < 4.0 || baseH < 8.0) return null
+
+        val dxFracs = cfg.dblList("$ccfg.dx_fracs") ?: listOf(0.0, 0.12, 0.24)
+        val wfacs = cfg.dblList("$ccfg.width_fracs") ?: listOf(1.0, 1.3)
+        val dyFracs = cfg.dblList("$ccfg.dy_fracs") ?: listOf(0.0)
+        val hfacs = cfg.dblList("$ccfg.height_fracs") ?: listOf(1.0, 1.15)
+        val opsNames = cfg.strList("$ccfg.ops")
+            ?: listOf("clahe:2.0", "grayscale|clahe:2.0", "gamma:0.55|clahe:2.0")
+        val opLists = opsNames.map { Preprocess.opsFromVariant(it) }
+
+        val mats = ArrayList<Mat>()
+        val meta = ArrayList<ComponentProbe>()
+        for ((ci, comp) in comps.withIndex()) {
+            for (dx in dxFracs) for (wf in wfacs) for (dy in dyFracs) for (hf in hfacs) {
+                val cw = baseW * wf
+                val ch = baseH * hf
+                val ccx = comp.cx + dx * baseW
+                val ccy = comp.cy + dy * baseH
+                val x1 = maxOf(0, PyMath.roundInt(ccx - cw / 2.0))
+                val x2 = minOf(w, PyMath.roundInt(ccx + cw / 2.0))
+                val y1 = maxOf(0, PyMath.roundInt(ccy - ch / 2.0))
+                val y2 = minOf(h, PyMath.roundInt(ccy + ch / 2.0))
+                if (x2 - x1 < 3 || y2 - y1 < 4) continue
+                val crop = img.submat(Rect(x1, y1, x2 - x1, y2 - y1)).clone()
+                for ((oi, ops) in opLists.withIndex()) {
+                    val proc = try {
+                        Preprocess.applyOps(crop, ops)
+                    } catch (_: Exception) {
+                        continue
+                    }
+                    val bgr = ImageOps.bgr3(proc)
+                    if (bgr !== proc) proc.release()
+                    mats.add(bgr)
+                    meta.add(ComponentProbe(ci, dx, wf, dy, hf, oi))
+                }
+                crop.release()
+            }
+        }
+        if (mats.isEmpty()) return null
+        val preds = slotCnn.classifyBatch(mats)
+        mats.forEach { it.release() }
+        if (preds.size != meta.size) return null
+
+        fun argmaxD(a: DoubleArray): Int {
+            var k = 0
+            for (i in 1 until a.size) if (a[i] > a[k]) k = i
+            return k
+        }
+
+        val probesPerWheel = meta.size / maxOf(1, comps.size)
+        val bestIdx = IntArray(n) { -1 }
+        val bestJoint = DoubleArray(n)
+        val bestDigit = IntArray(n) { -1 }
+        val bestByDigit = Array(n) { DoubleArray(10) }
+        for (idx in preds.indices) {
+            val p = preds[idx]
+            if (p.stateIdx != 0) continue
+            val wheel = meta[idx].wheel
+            val d = argmaxD(p.digitProbs)
+            val joint = p.stateProbs[0] * p.digitProbs[d]
+            if (joint > bestByDigit[wheel][d]) bestByDigit[wheel][d] = joint
+            if (joint > bestJoint[wheel]) {
+                bestJoint[wheel] = joint
+                bestDigit[wheel] = d
+                bestIdx[wheel] = idx
+            }
+        }
+
+        val alignStateMin = cfg.d("$mech.transition.align_state_min", 0.55)
+        val alignDigitMin = cfg.d("$mech.transition.align_digit_min", 0.40)
+        val conflictMargin = cfg.d("$ccfg.conflict_margin", 0.05)
+        val wheels = ArrayList<JSONObject>()
+        for (i in 0 until n) {
+            val bi = bestIdx[i]
+            if (bi < 0) {
+                wheels.add(Mechanical.emptyWheel(i, "component_unreadable"))
+                continue
+            }
+            val pred = preds[bi]
+            val pm = meta[bi]
+            val d = bestDigit[i]
+            val joint = bestJoint[i]
+            var second = 0.0
+            for (k in 0 until 10) if (k != d && bestByDigit[i][k] > second) second = bestByDigit[i][k]
+            val conflict = componentConflict(joint, second, conflictMargin)
+            val stateConf = pred.stateProbs[0]
+            val digitConf = pred.digitProbs[d]
+            val ok = !conflict && stateConf >= alignStateMin && digitConf >= alignDigitMin && joint > 0.0
+            val wheel = JSONObject()
+            wheel.put("index", i)
+            wheel.put("state", "aligned")
+            wheel.put("digit", if (ok) d.toString() else "")
+            wheel.put("resolved", if (ok) "aligned" else "unresolved")
+            wheel.put("conf", if (ok) PyMath.round(joint, 4) else 0.0)
+            wheel.put("state_conf", PyMath.round(stateConf, 4))
+            wheel.put("digit_conf", PyMath.round(digitConf, 4))
+            wheel.put("pair_conf", 0.0)
+            wheel.put("lower", JSONObject.NULL)
+            wheel.put("upper", JSONObject.NULL)
+            wheel.put("pair", JSONObject.NULL)
+            wheel.put("carry_ok", JSONObject.NULL)
+            wheel.put("last_wheel_estimated", false)
+            wheel.put("split", false)
+            wheel.put("realigned", JSONArray(listOf(PyMath.round(pm.dx, 3), PyMath.round(pm.dy, 3))))
+            wheel.put(
+                "reason",
+                when {
+                    ok -> "component_aligned"
+                    conflict -> "component_conflict"
+                    else -> "component_low"
+                },
+            )
+            wheel.put("probes", probesPerWheel)
+            wheel.put("state_probs", JSONArray(pred.stateProbs.map { PyMath.round(it, 4) }))
+            wheel.put("ocr_digit", "")
+            wheel.put("ocr_conf", 0.0)
+            wheel.put("ocr_verified", "none")
+            wheels.add(wheel)
+        }
+        Mechanical.applyCarryConstraint(wheels, n)
+        val acceptMean = cfg.d("$mech.accept_mean_conf", 0.83)
+        val acceptMin = cfg.d("$mech.accept_min_conf", 0.55)
+        val acc = Mechanical.computeDisplayAcceptance(wheels, n, acceptMean, acceptMin, cfg)
+        val publicWheels = JSONArray()
+        for (wheel in wheels) publicWheels.put(Mechanical.wheelPublic(wheel))
+        val centers = comps.map { it.cx }.sorted()
+        val diffs = (1 until centers.size).map { centers[it] - centers[it - 1] }.sorted()
+        val pitch = median(diffs)
+        val xStart = if (w > 0) (comps[0].cx - pitch / 2.0) / w else 0.0
+        val span = if (w > 0) pitch * n / w else 0.0
+        val json = JSONObject()
+        json.put("digits", acc.digits)
+        json.put("all_valid", acc.resolvedAll)
+        json.put("resolved_all", acc.resolvedAll)
+        json.put("valid_count", acc.validCount)
+        json.put("mean_conf", PyMath.round(acc.meanConf, 4))
+        json.put("min_conf", PyMath.round(acc.minConf, 4))
+        json.put("score", PyMath.round(acc.score, 4))
+        json.put("wheels", publicWheels)
+        json.put("grid", JSONArray(listOf(PyMath.round(xStart, 4), PyMath.round(span, 4))))
+        json.put("variants_used", JSONArray(opsNames))
+        json.put("accepted", acc.accepted)
+        json.put("method", "mechanical_slots")
+        json.put("last_wheel_estimated", acc.lastWheelEstimated)
+        json.put("carry_ok", acc.carryOk)
+        json.put("split", acc.split)
+        json.put("transition_slots", acc.transitionSlots)
+        json.put("used_cnn", true)
+        json.put("coarse_top", coarseReport)
+        json.put("component_fallback", true)
+        return GridResult(json, acc.accepted, acc.resolvedAll, acc.validCount, acc.score)
     }
 
     fun read(tightCrop: Mat, ocrCfg: EngineConfig = cfg): MechanicalOutcome {
@@ -475,7 +720,12 @@ class MechanicalReader(private val cfg: EngineConfig, private val slotCnn: SlotC
                 .thenByDescending { it.validCount }
                 .thenByDescending { it.score },
         )
-        val g = sorted[0].json
+        var chosen = sorted[0]
+        if (!chosen.accepted && cfg.b("$mech.component_fallback.enabled", true)) {
+            val fb = readComponentFallback(img, n, coarseReport)
+            if (fb != null && fb.accepted) chosen = fb
+        }
+        val g = chosen.json
         return MechanicalOutcome(
             digits = g.getString("digits"),
             allValid = g.getBoolean("all_valid"),

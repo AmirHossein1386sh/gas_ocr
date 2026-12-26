@@ -21,7 +21,10 @@
     ],
     "rescue_conf": 0.55,
     "adaptive_rescue": true,
-    "fixed_ops": []
+    "fixed_ops": [],
+    "zoom_rescue": true,
+    "zoom_rescue_conf": 0.005,
+    "zoom_serial_trigger_conf": 0.55
   },
   "orientation": {
     "enabled": true,
@@ -143,6 +146,41 @@
           "align_recover_digit": 0.65,
           "align_recover_joint": 0.5,
           "digit_conflict_margin": 0.05
+        },
+        "component_fallback": {
+          "enabled": true,
+          "dx_fracs": [
+            0.0,
+            0.12,
+            0.24
+          ],
+          "width_fracs": [
+            1.0,
+            1.3
+          ],
+          "dy_fracs": [
+            0.0
+          ],
+          "height_fracs": [
+            1.0,
+            1.15
+          ],
+          "ops": [
+            "clahe:2.0",
+            "grayscale|clahe:2.0",
+            "gamma:0.55|clahe:2.0"
+          ],
+          "dark_v_below": 125,
+          "red_s_min": 55,
+          "red_h_low_below": 15,
+          "red_h_high_above": 165,
+          "min_area_frac": 0.008,
+          "min_height_frac": 0.25,
+          "max_height_frac": 0.95,
+          "min_width_frac": 0.02,
+          "max_width_frac": 0.18,
+          "min_aspect": 1.0,
+          "conflict_margin": 0.05
         }
       },
       "required_digits": 8,
@@ -160,7 +198,11 @@
       "min_digits": 8,
       "max_digits": 16,
       "upscale_min_height": 72,
-      "max_upscale": 3.0
+      "max_upscale": 3.0,
+      "zoom_rescue_min_digits": 10,
+      "zoom_rescue_min_height_frac": 0.02,
+      "zoom_rescue_min_width_frac": 0.03,
+      "zoom_rescue_min_aspect": 1.5
     }
   },
   "validation": {

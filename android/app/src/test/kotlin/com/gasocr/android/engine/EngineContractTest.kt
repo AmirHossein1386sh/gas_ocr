@@ -77,6 +77,71 @@ class EngineContractTest {
     }
 
     @Test
+    fun orientationEvidenceScoresAllFourRotations() {
+        assertEquals(
+            listOf(2, 0, 1, 3),
+            EngineRescuePolicy.rotationEvidenceCandidates(listOf(2, 0, 1, 3)),
+        )
+    }
+
+    @Test
+    fun zoomSerialRescueRequiresBarcodeGeometryAndFullLineText() {
+        // Real G6 barcode crop (~300x68 px in a 2000x1500 photo).
+        assertTrue(EngineRescuePolicy.zoomSerialBoxEligible(300.0, 68.0, 2000.0, 1500.0, 0.02, 0.03, 1.5))
+        // Small logo/watermark and thin printed index line are rejected.
+        assertFalse(EngineRescuePolicy.zoomSerialBoxEligible(60.0, 20.0, 2000.0, 1500.0, 0.02, 0.03, 1.5))
+        assertFalse(EngineRescuePolicy.zoomSerialBoxEligible(300.0, 12.0, 2000.0, 1500.0, 0.02, 0.03, 1.5))
+        assertFalse(EngineRescuePolicy.zoomSerialBoxEligible(0.0, 68.0, 2000.0, 1500.0, 0.02, 0.03, 1.5))
+
+        assertTrue(EngineRescuePolicy.zoomSerialTextAllowed(true, "282272016080002", 10))
+        assertFalse(EngineRescuePolicy.zoomSerialTextAllowed(true, "282272016", 10))
+        assertFalse(EngineRescuePolicy.zoomSerialTextAllowed(false, "282272016080002", 10))
+    }
+
+    @Test
+    fun serialSelectionUsesEffectiveConfidenceNotLength() {
+        val strongShort = JSONObject()
+            .put("digits", "282272016080002").put("accepted", true).put("valid", true).put("effective_conf", 0.95)
+        val longerAccepted = JSONObject()
+            .put("digits", "1234567890123456").put("accepted", true).put("valid", true).put("effective_conf", 0.90)
+        val valid = JSONObject()
+            .put("digits", "12345678").put("accepted", false).put("valid", true).put("effective_conf", 0.60)
+        val invalid = JSONObject()
+            .put("digits", "12").put("accepted", false).put("valid", false).put("effective_conf", 0.99)
+
+        val bestAccepted = EngineRescuePolicy.selectSerialCandidate(listOf(longerAccepted, valid, invalid, strongShort))!!
+        assertEquals("282272016080002", bestAccepted.getString("digits"))
+        val bestValid = EngineRescuePolicy.selectSerialCandidate(listOf(invalid, valid))!!
+        assertEquals("12345678", bestValid.getString("digits"))
+        val bestAny = EngineRescuePolicy.selectSerialCandidate(listOf(invalid))!!
+        assertEquals("12", bestAny.getString("digits"))
+        assertTrue(EngineRescuePolicy.selectSerialCandidate(emptyList()) == null)
+    }
+
+    @Test
+    fun componentFallbackConflictLeavesWheelUnresolvedAndBlocksAcceptance() {
+        assertTrue(MechanicalReader.componentConflict(0.78, 0.74, 0.05))
+        assertFalse(MechanicalReader.componentConflict(0.78, 0.60, 0.05))
+
+        fun wheel(i: Int, d: String, resolved: String, conf: Double): JSONObject = JSONObject()
+            .put("index", i).put("state", "aligned").put("digit", d).put("resolved", resolved)
+            .put("conf", conf).put("pair_conf", 0.0).put("split", false)
+            .put("last_wheel_estimated", false).put("carry_ok", JSONObject.NULL)
+
+        val confident = (0 until 8).map { wheel(it, "06425222"[it].toString(), "aligned", 0.90) }
+        val ok = Mechanical.computeDisplayAcceptance(confident, 8, 0.83, 0.55, null)
+        assertTrue(ok.accepted)
+        assertEquals("06425222", ok.digits)
+
+        // Last wheel has a close competing digit -> component_conflict -> unresolved.
+        val conflicted = confident.dropLast(1) + wheel(7, "", "unresolved", 0.0)
+        val bad = Mechanical.computeDisplayAcceptance(conflicted, 8, 0.83, 0.55, null)
+        assertFalse(bad.accepted)
+        assertFalse(bad.resolvedAll)
+        assertEquals("0642522?", bad.digits)
+    }
+
+    @Test
     fun versionStringsStayStable() {
         val json = JSONObject().put("schema_version", "1.0")
         assertEquals("1.0", json.getString("schema_version"))
