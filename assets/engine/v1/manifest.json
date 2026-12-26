@@ -1,0 +1,316 @@
+{
+  "schema_version": "1.0",
+  "engine_version": "1.0.0",
+  "created_at": "2026-12-25T19:54:32+00:00",
+  "assets_dir": "assets/engine/v1",
+  "config": {
+    "file": "configs/engine.yaml",
+    "sha256": "4b4b8004bc2b1389055c998af85a28ce1647a3b55da48535d485393d1e15b9f9"
+  },
+  "total_model_bytes": 29367141,
+  "models": [
+    {
+      "file": "detector_v3_960.onnx",
+      "bytes": 9958262,
+      "sha256": "d9b9e70a1a5a4625e5ae5bd2835bbf99e3cd1a5b090ca1e950353816f4b9cba1",
+      "inputs": [
+        {
+          "name": "images",
+          "dtype": "FLOAT, 1x3x960x960",
+          "shape": [
+            1,
+            3,
+            960,
+            960
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "output0",
+          "dtype": "FLOAT, 1x6x18900",
+          "shape": [
+            1,
+            6,
+            18900
+          ]
+        }
+      ],
+      "opset": [
+        "ai.onnx:20"
+      ],
+      "ir_version": 9,
+      "onnx_checker": "pass",
+      "metadata": {
+        "description": "Ultralytics YOLO26n model trained on /home/amir-pc/lab/gas_ocr/data/processed/gas_meter_det_v3/data.yaml",
+        "author": "Ultralytics",
+        "date": "2026-12-25T18:39:01.272065",
+        "version": "8.4.68",
+        "license": "AGPL-3.0 License (https://ultralytics.com/license)",
+        "docs": "https://docs.ultralytics.com",
+        "stride": "32",
+        "task": "detect",
+        "batch": "1",
+        "imgsz": "[960, 960]",
+        "names": "{0: 'display', 1: 'serial'}",
+        "args": "{'data': None, 'batch': 1, 'fraction': 1.0, 'half': False, 'int8': False, 'dynamic': False, 'simplify': True, 'opset': None, 'nms': False}",
+        "channels": "3",
+        "end2end": "False"
+      },
+      "role": "detector",
+      "source": "models/trained/v3_960_best.pt exported one-to-many (not end2end); engine decodes + NMS",
+      "notes": "Input RGB float32 [1,3,960,960] /255 letterboxed with gray 114; output [1,6,18900] = cx,cy,w,h,score_display,score_serial in 960-letterbox pixels.",
+      "license": "AGPL-3.0 (Ultralytics YOLO26n base; fine-tuned on gas-meter boxes)"
+    },
+    {
+      "file": "orientation_4class.onnx",
+      "bytes": 5231414,
+      "sha256": "547c27261bfd0f946ba4b10af6ac10dbbd44a0f9805f789da82d12dfbbf5d73a",
+      "inputs": [
+        {
+          "name": "images",
+          "dtype": "FLOAT, 1x3x256x256",
+          "shape": [
+            1,
+            3,
+            256,
+            256
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "logits",
+          "dtype": "FLOAT, 1x4",
+          "shape": [
+            1,
+            4
+          ]
+        }
+      ],
+      "opset": [
+        "ai.onnx:17"
+      ],
+      "ir_version": 8,
+      "onnx_checker": "pass",
+      "metadata": {
+        "labels": "0,90,180,270",
+        "imgsz": "256",
+        "temperature": "0.4",
+        "input_name": "images",
+        "preprocess": "RGB letterbox aspect-preserving fill=114; (x/255-0.5)/0.5; NCHW float32",
+        "classes": "clockwise rotation of stored image relative to upright (0/90/180/270)"
+      },
+      "role": "orientation",
+      "source": "models/trained/orientation_4class.pt (scripts/train_orientation.py)",
+      "notes": "Input RGB float32 [1,3,256,256], aspect-preserving letterbox (gray 114), (x/255-0.5)/0.5; output logits [1,4] for clockwise rotation classes 0/90/180/270, temperature metadata for calibrated softmax. Runtime adds 4-rotation TTA and independent evidence fusion with ambiguity flag; correction rotates CCW by k*90.",
+      "license": "project-trained"
+    },
+    {
+      "file": "ppocr_cls_mobile.onnx",
+      "bytes": 585532,
+      "sha256": "e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c",
+      "inputs": [
+        {
+          "name": "x",
+          "dtype": "FLOAT, -1x3x?x?",
+          "shape": [
+            -1,
+            3,
+            "?",
+            "?"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "save_infer_model/scale_0.tmp_1",
+          "dtype": "FLOAT, -1x2",
+          "shape": [
+            -1,
+            2
+          ]
+        }
+      ],
+      "opset": [
+        "ai.onnx:11"
+      ],
+      "ir_version": 7,
+      "onnx_checker": "pass",
+      "metadata": {},
+      "role": "ocr_cls",
+      "source": "PaddleOCR text-line orientation classifier via RapidOCR model package",
+      "notes": "PaddleOCR text-line 0/180 orientation classifier (input dynamic 3x?x?); used only as an orientation evidence cue on upscaled display crops (>= ~50 px high) when the 4-way classifier/TTA is undecided.",
+      "license": "Apache-2.0 (PaddlePaddle/PaddleOCR)"
+    },
+    {
+      "file": "ppocr_v5_det_mobile.onnx",
+      "bytes": 4819576,
+      "sha256": "4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae",
+      "inputs": [
+        {
+          "name": "x",
+          "dtype": "FLOAT, DynamicDimension.0x3xDynamicDimension.1xDynamicDimension.2",
+          "shape": [
+            "DynamicDimension.0",
+            3,
+            "DynamicDimension.1",
+            "DynamicDimension.2"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "fetch_name_0",
+          "dtype": "FLOAT, ConvTranspose_497_o0__d0xConvTranspose_497_o0__d1xConvTranspose_497_o0__d2xConvTranspose_497_o0__d3",
+          "shape": [
+            "ConvTranspose_497_o0__d0",
+            "ConvTranspose_497_o0__d1",
+            "ConvTranspose_497_o0__d2",
+            "ConvTranspose_497_o0__d3"
+          ]
+        }
+      ],
+      "opset": [
+        "ai.onnx:14"
+      ],
+      "ir_version": 10,
+      "onnx_checker": "pass",
+      "metadata": {},
+      "role": "ocr_det",
+      "source": "PaddleOCR PP-OCRv5 mobile detector via RapidOCR model package",
+      "notes": "Only used by the optional det+rec display fallback (last resort); dynamic HxW.",
+      "license": "Apache-2.0 (PaddlePaddle/PaddleOCR)"
+    },
+    {
+      "file": "ppocr_v5_en_rec_mobile.onnx",
+      "bytes": 7872351,
+      "sha256": "c3461add59bb4323ecba96a492ab75e06dda42467c9e3d0c18db5d1d21924be8",
+      "inputs": [
+        {
+          "name": "x",
+          "dtype": "FLOAT, DynamicDimension.0x3x?xDynamicDimension.1",
+          "shape": [
+            "DynamicDimension.0",
+            3,
+            "?",
+            "DynamicDimension.1"
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "fetch_name_0",
+          "dtype": "FLOAT, DynamicDimension.0xReshape_524_o0__d2x438",
+          "shape": [
+            "DynamicDimension.0",
+            "Reshape_524_o0__d2",
+            438
+          ]
+        }
+      ],
+      "opset": [
+        "ai.onnx:14"
+      ],
+      "ir_version": 10,
+      "onnx_checker": "pass",
+      "metadata": {
+        "character": "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\nA\nB\nC\nD\nE\nF\nG\nH\nI\nJ\nK\nL\nM\nN\nO\nP\nQ\nR\nS\nT\nU\nV\nW\nX\nY\nZ\na\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\nn\no\np\nq\nr\ns\nt\nu\nv\nw\nx\ny\nz\n!\n\"\n#\n$\n%\n&\n'\n(\n)\n*\n+\n,\n-\n.\n/\n:\n;\n<\n=\n>\n?\n@\n[\n\\\n]\n_\n`\n{\n|\n}\n^\n~\n\u00a9\n\u00ae\n\u2109\n\u2116\n\u2126\n\u212e\n\u2122\n\u2206\n\u2713\n\u2714\n\u2717\n\u2718\n\u2715\n\u2611\n\u2612\n\u25cf\n\u25aa\n\u25ab\n\u25fc\n\u25b6\n\u25c0\n\u2b06\n\u00a4\n\u00a6\n\u00a7\n\u00a8\n\u00aa\n\u00ab\n\u00ac\n\u00af\n\u00b0\n\u00b2\n\u00b3\n\u00b4\n\u00b5\n\u00b6\n\u00b8\n\u00b9\n\u00ba\n\u00bb\n\u00bc\n\u00bd\n\u00be\n\u00bf\n\u00d7\n\u2010\n\u2011\n\u2012\n\u2014\n\u2015\n\u2016\n\u2017\n\u2018\n\u2019\n\u201a\n\u201b\n\u201c\n\u201d\n\u201e\n\u201f\n\u2020\n\u2021\n\u2023\n\u2024\n\u2026\n\u2027\n\u2030\n\u2034\n\u2035\n\u2036\n\u2037\n\u2038\n\u2039\n\u203a\n\u203b\n\u203c\n\u203d\n\u203e\n\u2212\n\u20a4\n\u20a1\n\u20b9\n\u20bd\n\u20b4\n\u20bf\n\u00a2\n\u20ac\n\u00a3\n\u00a5\n\u2160\n\u2161\n\u2162\n\u2163\n\u2164\n\u2165\n\u2166\n\u2167\n\u2168\n\u2169\n\u216a\n\u216b\n\u2170\n\u2171\n\u2172\n\u2173\n\u2174\n\u2175\n\u2176\n\u2177\n\u2178\n\u2179\n\u217a\n\u217b\n\u2780\n\u2781\n\u2782\n\u2783\n\u2784\n\u2785\n\u2786\n\u2787\n\u2788\n\u2789\n\u278a\n\u278b\n\u278c\n\u278d\n\u278e\n\u278f\n\u2790\n\u2791\n\u2792\n\u2793\n\u2776\n\u2777\n\u2778\n\u2779\n\u277a\n\u277b\n\u277c\n\u277d\n\u277e\n\u277f\n\u2460\n\u2461\n\u2462\n\u2463\n\u2464\n\u2465\n\u2466\n\u2467\n\u2468\n\u2469\n\u2191\n\u2192\n\u2193\n\u2195\n\u2190\n\u2194\n\u21d2\n\u21d0\n\u21d4\n\u2200\n\u2203\n\u2204\n\u2234\n\u2235\n\u221d\n\u221e\n\u2229\n\u222a\n\u2202\n\u222b\n\u222c\n\u222d\n\u222e\n\u222f\n\u2230\n\u2211\n\u220f\n\u221a\n\u221b\n\u221c\n\u2231\n\u2232\n\u2233\n\u2236\n\u2237\n\u223c\n\u2216\n\u2217\n\u2248\n\u2260\n\u2261\n\u2264\n\u2265\n\u2282\n\u2283\n\u22a5\n\u22be\n\u22bf\n\u25a1\n\u2225\n\u220b\n\u0192\n\u2032\n\u2033\n\u00c0\n\u00c1\n\u00c2\n\u00c3\n\u00c4\n\u00c5\n\u00c6\n\u00c7\n\u00c8\n\u00c9\n\u00ca\n\u00cb\n\u00cc\n\u00cd\n\u00ce\n\u00cf\n\u00d0\n\u00d1\n\u00d2\n\u00d3\n\u00d4\n\u00d5\n\u00d6\n\u00d8\n\u00d9\n\u00da\n\u00db\n\u00dc\n\u00dd\n\u00de\n\u00e0\n\u00e1\n\u00e2\n\u00e3\n\u00e4\n\u00e5\n\u00e6\n\u00e7\n\u00e8\n\u00e9\n\u00ea\n\u00eb\n\u00ec\n\u00ed\n\u00ee\n\u00ef\n\u00f0\n\u00f1\n\u00f2\n\u00f3\n\u00f4\n\u00f5\n\u00f6\n\u00f8\n\u00f9\n\u00fa\n\u00fb\n\u00fc\n\u00fd\n\u00fe\n\u00ff\n\u0391\n\u0392\n\u0393\n\u0394\n\u0395\n\u0396\n\u0397\n\u0398\n\u0399\n\u039a\n\u039b\n\u039c\n\u039d\n\u039e\n\u039f\n\u03a0\n\u03a1\n\u03a3\n\u03a4\n\u03a5\n\u03a6\n\u03a7\n\u03a8\n\u03a9\n\u03b1\n\u03b2\n\u03b3\n\u03b4\n\u03b5\n\u03b6\n\u03b7\n\u03b8\n\u03b9\n\u03ba\n\u03bb\n\u03bc\n\u03bd\n\u03be\n\u03bf\n\u03c0\n\u03c1\n\u03c3\n\u03c2\n\u03c4\n\u03c5\n\u03c6\n\u03c7\n\u03c8\n\u03c9\n\u212b\n\u210f\n\u2300\n\u237a\n\u2375\n\ud835\udc62\n\ud835\udf13\n\u0966\n\u2025\n\ufe3d\n\ufe65\n\u2022\n\u00f7\n\u2215\n\u2219\n\u22c5\n\u00b7\n\u00b1\n\u2213\n\u221f\n\u2220\n\u2221\n\u2222\n\u2127\n\u263a\n"
+      },
+      "role": "ocr_rec",
+      "source": "PaddleOCR PP-OCRv5 mobile English recognizer via RapidOCR model package",
+      "notes": "Single-line recognizer used for serial crops, mechanical display slots and line fallback.",
+      "license": "Apache-2.0 (PaddlePaddle/PaddleOCR)"
+    },
+    {
+      "file": "slot_digit_cnn.onnx",
+      "bytes": 900006,
+      "sha256": "632c64ae54475a86a165da08a3bc3a9cbd21d8b72ac5cc2ea562a387c7bc9d83",
+      "inputs": [
+        {
+          "name": "slot",
+          "dtype": "FLOAT, batchx1x48x40",
+          "shape": [
+            "batch",
+            1,
+            48,
+            40
+          ]
+        }
+      ],
+      "outputs": [
+        {
+          "name": "state",
+          "dtype": "FLOAT, batchx3",
+          "shape": [
+            "batch",
+            3
+          ]
+        },
+        {
+          "name": "digit",
+          "dtype": "FLOAT, batchx10",
+          "shape": [
+            "batch",
+            10
+          ]
+        },
+        {
+          "name": "pair",
+          "dtype": "FLOAT, batchx10",
+          "shape": [
+            "batch",
+            10
+          ]
+        }
+      ],
+      "opset": [
+        "ai.onnx:17"
+      ],
+      "ir_version": 8,
+      "onnx_checker": "pass",
+      "metadata": {
+        "states": "aligned,transition,unreadable",
+        "labels": "0,1,2,3,4,5,6,7,8,9",
+        "pairs": "0->1,1->2,2->3,3->4,4->5,5->6,6->7,7->8,8->9,9->0",
+        "input_normalization": "gray/255; per-image (x-mean)/(std+0.06); clip[-4,4]",
+        "outputs": "state:aligned-vs-transition-vs-unreadable; digit:aligned-digit; pair:lower-digit-d-of-transition-d-to-(d+1)%10",
+        "temperature": "state=0.75,pair=0.95,digit=1.0"
+      },
+      "role": "slot_cnn",
+      "source": "models/trained/slot_digit_cnn.pt (scripts/train_slot_classifier.py)",
+      "notes": "Multi-head per-wheel CNN: input float32 [N,1,48,40], grayscale/255 then (x-mean)/(std+0.06) clipped [-4,4]; outputs state [N,3] (aligned/transition/unreadable), digit [N,10], pair [N,10] (lower digit of transition d->d+1). Per-head temperature metadata for calibration. Primary mechanical display reader; PP-OCR verifies.",
+      "license": "project-trained"
+    }
+  ],
+  "parity": {
+    "report": "reports/engine/onnx_parity.json",
+    "all_pass": true,
+    "detector": {
+      "raw_max_abs_diff": 0.00128173828125,
+      "min_box_iou": 1.0,
+      "max_conf_diff": 1.1920928955078125e-07,
+      "pass": true
+    },
+    "orientation": {
+      "max_abs_diff": 9.5367431640625e-07,
+      "argmax_match": true,
+      "pass": true
+    },
+    "slot_cnn": {
+      "max_abs_diff": 1.6689300537109375e-06,
+      "argmax_match": true,
+      "pass": true
+    }
+  },
+  "runtime": {
+    "runtime": "ONNX Runtime (CPU)",
+    "mobile_target": "ONNX Runtime Mobile / ORT Android+iOS with OpenCV; no Python/PaddlePaddle",
+    "note": "Opset 20 (detector) needs a recent ORT build; validate target ORT version against detector op set before shipping."
+  },
+  "limits_for_mobile_handoff": [
+    "Reference implementation is Python; preprocessing, letterbox/decode/NMS, crop geometry, orientation rotation and validation are pure OpenCV/numpy and map 1:1 to C++/Kotlin/Swift.",
+    "Runtime validation in this repo is CPU x86_64; on-device latency/NNAPI/CoreML profiling is pending real target hardware.",
+    "OCR quality for mechanical displays is limited by PP-OCR and red-wheel readability; the engine is conservative and marks uncertain reads low_confidence rather than ok."
+  ]
+}
